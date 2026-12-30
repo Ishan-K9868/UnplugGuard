@@ -28,13 +28,15 @@ object GuardStateRepository {
 
     fun arm(): TransitionOutcome = synchronized(lock) {
         val outcome = stateMachine.arm(_state.value.isCharging)
-        _state.update {
-            it.copy(
-                guardStatus = outcome.next,
-                graceRemainingSec = 0,
-                alarmElapsedSec = 0,
-                isTestAlarm = false
-            )
+        if (outcome.previous != outcome.next) {
+            _state.update {
+                it.copy(
+                    guardStatus = outcome.next,
+                    graceRemainingSec = 0,
+                    alarmElapsedSec = 0,
+                    isTestAlarm = false
+                )
+            }
         }
         outcome
     }
@@ -42,13 +44,15 @@ object GuardStateRepository {
     fun onPowerDisconnected(graceSec: Int): TransitionOutcome = synchronized(lock) {
         _state.update { it.copy(isCharging = false) }
         val outcome = stateMachine.onPowerDisconnected(graceSec)
-        _state.update {
-            it.copy(
-                guardStatus = outcome.next,
-                graceRemainingSec = if (outcome.next == GuardStatus.GRACE) graceSec else 0,
-                alarmElapsedSec = if (outcome.next == GuardStatus.ALARMING) 0 else it.alarmElapsedSec,
-                isTestAlarm = false
-            )
+        if (outcome.previous != outcome.next) {
+            _state.update {
+                it.copy(
+                    guardStatus = outcome.next,
+                    graceRemainingSec = if (outcome.next == GuardStatus.GRACE) graceSec else 0,
+                    alarmElapsedSec = if (outcome.next == GuardStatus.ALARMING) 0 else it.alarmElapsedSec,
+                    isTestAlarm = false
+                )
+            }
         }
         outcome
     }
@@ -62,7 +66,11 @@ object GuardStateRepository {
         _state.update {
             it.copy(
                 guardStatus = outcome.next,
-                graceRemainingSec = if (outcome.next == GuardStatus.IDLE) 0 else it.graceRemainingSec
+                graceRemainingSec = if (outcome.next == GuardStatus.IDLE || outcome.next == GuardStatus.ARMED) {
+                    0
+                } else {
+                    it.graceRemainingSec
+                }
             )
         }
         outcome
@@ -70,13 +78,15 @@ object GuardStateRepository {
 
     fun onGraceExpired(): TransitionOutcome = synchronized(lock) {
         val outcome = stateMachine.onGraceExpired()
-        _state.update {
-            it.copy(
-                guardStatus = outcome.next,
-                graceRemainingSec = 0,
-                alarmElapsedSec = if (outcome.next == GuardStatus.ALARMING) 0 else it.alarmElapsedSec,
-                isTestAlarm = false
-            )
+        if (outcome.previous != outcome.next) {
+            _state.update {
+                it.copy(
+                    guardStatus = outcome.next,
+                    graceRemainingSec = 0,
+                    alarmElapsedSec = if (outcome.next == GuardStatus.ALARMING) 0 else it.alarmElapsedSec,
+                    isTestAlarm = false
+                )
+            }
         }
         outcome
     }
@@ -89,13 +99,15 @@ object GuardStateRepository {
 
     fun startTestAlarm(): TransitionOutcome = synchronized(lock) {
         val outcome = stateMachine.startTestAlarm()
-        _state.update {
-            it.copy(
-                guardStatus = outcome.next,
-                graceRemainingSec = 0,
-                alarmElapsedSec = 0,
-                isTestAlarm = true
-            )
+        if (outcome.previous == GuardStatus.IDLE && outcome.next == GuardStatus.ALARMING) {
+            _state.update {
+                it.copy(
+                    guardStatus = outcome.next,
+                    graceRemainingSec = 0,
+                    alarmElapsedSec = 0,
+                    isTestAlarm = true
+                )
+            }
         }
         outcome
     }

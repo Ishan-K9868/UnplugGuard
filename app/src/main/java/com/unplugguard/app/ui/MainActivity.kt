@@ -46,6 +46,7 @@ import com.unplugguard.app.data.GuardStatus
 import com.unplugguard.app.data.ThemeMode
 import com.unplugguard.app.service.GuardForegroundService
 import com.unplugguard.app.ui.theme.UnplugGuardTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
@@ -165,7 +166,7 @@ class MainActivity : FragmentActivity() {
                     onTestAlarm = {
                         if (uiState.guardStatus == GuardStatus.IDLE) {
                             val outcome = GuardStateRepository.startTestAlarm()
-                            if (outcome.next == GuardStatus.ALARMING) {
+                            if (outcome.previous == GuardStatus.IDLE && outcome.next == GuardStatus.ALARMING) {
                                 try {
                                     GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_TEST_ALARM)
                                     startActivity(
@@ -279,9 +280,10 @@ class MainActivity : FragmentActivity() {
                         onAutoArmChange = { enabled ->
                             scope.launch {
                                 preferences.setAutoArmOnScreenOff(enabled)
+                                val latest = preferences.settingsFlow.first()
                                 val current = GuardStateRepository.state.value
                                 if (current.guardStatus == GuardStatus.IDLE) {
-                                    if (enabled || settings.rearmOnPlugIn) {
+                                    if (latest.autoArmOnScreenOff || latest.rearmOnPlugIn) {
                                         GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STANDBY)
                                     } else {
                                         GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STOP_STANDBY)
@@ -292,9 +294,10 @@ class MainActivity : FragmentActivity() {
                         onRearmOnPlugInChange = { enabled ->
                             scope.launch {
                                 preferences.setRearmOnPlugIn(enabled)
+                                val latest = preferences.settingsFlow.first()
                                 val current = GuardStateRepository.state.value
                                 if (current.guardStatus == GuardStatus.IDLE) {
-                                    if (enabled || settings.autoArmOnScreenOff) {
+                                    if (latest.rearmOnPlugIn || latest.autoArmOnScreenOff) {
                                         GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STANDBY)
                                     } else {
                                         GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STOP_STANDBY)

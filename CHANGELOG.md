@@ -4,6 +4,43 @@ All notable changes to **UnplugGuard** (`com.unplugguard.app`).
 
 ---
 
+## [1.3.0] — 2026-12-30 (Max Protection, Full Self-Test & In-App Updater)
+
+Added the three requested features, plus fixed **every** legitimate finding from an independent adversarial subagent review (`M1`–`M7`, `S1`–`S4`, `U1`–`U7`).
+
+### Permission Change (User-Requested)
+- Added `INTERNET` and `REQUEST_INSTALL_PACKAGES` (plus non-exported `FileProvider` scoped to `cacheDir/updates/`) **solely** for the user-initiated **Check for Update** button. There are **zero** background network calls, ads, analytics, or accounts.
+- Updated the HomeScreen bento tile honestly from `OFFLINE / Zero internet` to `PRIVATE / No ads · manual update`.
+
+### New Features
+1. **Max Protection Mode (`GuardPreferences`, `GuardSettings.effective()`, `HomeScreen`, `SettingsSheet`, `GuardTileService`):**
+   - One-tap toggle locks `0s` instant grace, `rearmOnPlugIn = true`, `autoArmOnScreenOff = true`, `disarmOnReplug = false`, `strobe = true`, `vibrate = true`, **and** locks the siren tone picker.
+   - Disarming `ARMED`/`GRACE` or turning off **Max Protection** requires **both** a warning dialog **and** biometric/PIN verification via shared `DeviceAuthHelper`.
+   - Quick Settings tile routes `ARMED`/`GRACE` taps through `MainActivity` (`EXTRA_REQUEST_DISARM = true`) so it can never bypass the warning + auth prompt.
+   - Turning Max Protection ON immediately arms if plugged in (or starts standby if unplugged) and opens the diagnostic sheet if any OS prerequisite (including screen lock `isDeviceSecure`) is missing.
+2. **Test Everything (`SystemSelfTest.kt`, `SelfTestSheet.kt`, `PermissionHelper.runFullSelfTest()`):**
+   - Runs a 10-point diagnostic (0s grace, Max Protection, unrestricted battery, full-screen alert, notifications, DND/Total Silence, alarm audio stream incl. `alarmVol == 0` / fixed volume, vibration motor, camera flash, and `isDeviceSecure` lock-screen auth) with 1-tap fix buttons.
+   - Includes a **Run Live 3s Siren + Strobe + Lock Blast** button (disabled while armed so it can never disturb an active guard).
+3. **In-App GitHub Release Auto-Updater (`UpdateCheckerLogic.kt`, `AppUpdater.kt`, `res/xml/file_paths.xml`):**
+   - Strictly user-initiated via header icon button or **Settings → Update (v1.3.0)**.
+   - Checks `api.github.com/repos/Ishan-K9868/UnplugGuard/releases/latest` (1 MB JSON cap), enforces HTTPS + strict repo/path allowlisting (`github.com`, `api.github.com`, `raw.githubusercontent.com/Ishan-K9868/UnplugGuard/main/releases/`, and GitHub CDN), rejects `userInfo` and non-443 ports, and validates strict semver tags before building any fallback URL.
+   - Verifies package name, strictly newer `versionCode` (fail-closed if own package info unavailable), **and SHA-256 signing certificate match** (`GET_SIGNING_CERTIFICATES` / `GET_SIGNATURES` + `MessageDigest.isEqual`) before launching the Android package installer.
+   - Includes a Cancel button with proper coroutine cancellation, `MY_PACKAGE_REPLACED` cache cleanup in `BootReceiver`, and browser fallback.
+
+### Adversarial Review Fixes Applied Before Release
+- **Critical (`M1`):** Fixed cold-launch Max Protection disarm bypass (`MainActivity` now collects `settingsFlow` with `initialValue = null`, fails closed to requiring warning + auth until loaded, checks `settings.maxProtection || uiState.maxProtectionEnabled`, and re-reads DataStore before unauthenticated `ACTION_DISARM`).
+- **Critical (`U1`):** Added full SHA-256 signing certificate verification to `AppUpdater` (and re-verifies in `onResume()` after granting install permission) so UI only claims `"Verified"` when signer digests actually match.
+- **High (`U2`–`U4`):** Added `raw.githubusercontent.com` path-pinned fallback host, rejected `userInfo`/non-443 ports, used `uri.toURL()` directly, and validated strict `^\d+\.\d+\.\d+$` semver tags.
+- **High (`M2`, `M3`):** Locked the siren tone picker and guarded individual `GuardPreferences` setters while `MAX_PROTECTION == true`; made `GuardTileService` fail closed via DataStore (`readMaxProtectionFailClosed()`); ensured `GuardForegroundService.handleStartAction(ACTION_ARM)` refreshes settings and restores persisted `ALARMING`/`GRACE` before accepting `ACTION_ARM`.
+- **Medium/Low (`M4`–`M7`, `S1`–`S4`, `U5`–`U7`):** Saved `pendingAuthAction`/confirm dialogs across rotation in `onSaveInstanceState`, added `onCancel` and removed sticky retry errors in `DeviceAuthHelper`, checked `isDeviceSecure` when enabling Max Protection, surfaced FGS start failures, cached vibrator/flash probes + refreshed `isDeviceSecure` in `onResume()`, warned on `alarmVol == 0`/fixed volume, rethrew `CancellationException` + `ensureActive()` + throttled progress updates, cleaned cached APK on update, fixed `SettingsSheet` stacking and `HomeScreen` Switch a11y, and replaced deprecated `Icons.Rounded.FactCheck` with `Icons.AutoMirrored.Rounded.FactCheck`.
+
+### Build & Test Results
+- `34/34` JVM unit tests passing (`BatteryStateHelperTest`, `GuardEventAndCheckTest`, `GuardRestorePlannerTest`, `GuardStateMachineTest`, `GuardStateRepositoryTest`, `MaxProtectionAndSelfTestTest`, `UpdateCheckerLogicTest`).
+- `assembleDebug`, `assembleRelease` (**1.96 MB** / `2,058,211` bytes), `lintVitalRelease`, and `lintDebug` all passing with zero warnings/errors.
+- Same signing cert SHA-256 as `v1.1.0` and `v1.2.0` (`9b935627615f9ca5f55b74c3bfe05fe9dbbc5a0da51005af7de5c197940d8468`).
+
+---
+
 ## [1.2.0] — 2026-12-30 (Security, Reliability & Adversarial Audit Release)
 
 Comprehensive fix release addressing all 16 findings from the external code review of `v1.1.0` (`3f047f4`), 6 additional audit findings (`E1`–`E6`), **and** every finding caught during an independent adversarial subagent review of the fixes before release.

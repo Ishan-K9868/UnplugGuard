@@ -543,8 +543,10 @@ class GuardForegroundService : Service() {
             outcome = outcome,
             durationSec = durationSec
         )
-        serviceScope.launch {
-            preferences.recordLastEvent(event)
+        UnplugGuardApp.appScope.launch {
+            withContext(NonCancellable) {
+                preferences.recordLastEvent(event)
+            }
         }
     }
 

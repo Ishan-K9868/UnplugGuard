@@ -91,15 +91,12 @@ class GuardStateMachine(initialStatus: GuardStatus = GuardStatus.IDLE) {
 
     fun startTestAlarm(): TransitionOutcome {
         val prev = currentStatus
-        if (prev == GuardStatus.ALARMING) {
+        // Never allow Test Siren to override or disarm an active ARMED, GRACE, or ALARMING guard.
+        if (prev != GuardStatus.IDLE) {
             return TransitionOutcome(prev, currentStatus)
         }
-        val effects = buildList {
-            if (prev == GuardStatus.GRACE) add(GuardEffect.CancelGraceTimer)
-            add(GuardEffect.StartAlarm)
-        }
         currentStatus = GuardStatus.ALARMING
-        return TransitionOutcome(prev, currentStatus, effects)
+        return TransitionOutcome(prev, currentStatus, listOf(GuardEffect.StartAlarm))
     }
 
     fun disarm(): TransitionOutcome {

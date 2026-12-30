@@ -298,8 +298,18 @@ class GuardForegroundService : Service() {
     }
 
     private fun startTestAlarmSequence() {
+        val current = GuardStateRepository.state.value
+        if (current.guardStatus != GuardStatus.IDLE && !current.isTestAlarm) {
+            updateNotificationForState()
+            return
+        }
         cancelTimers()
-        GuardStateRepository.startTestAlarm()
+        if (!current.isTestAlarm) {
+            val outcome = GuardStateRepository.startTestAlarm()
+            if (outcome.next != GuardStatus.ALARMING) {
+                return
+            }
+        }
         triggerAlarm(isTest = true)
         testAutoStopJob = serviceScope.launch {
             delay(3000L)

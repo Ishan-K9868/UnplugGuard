@@ -124,17 +124,22 @@ class GuardStateMachineTest {
     }
 
     @Test
-    fun startTestAlarm_cancelsGraceAndStartsAlarm() {
+    fun startTestAlarm_allowedFromIdleOnly() {
         val sm = GuardStateMachine()
-        sm.arm(isCharging = true)
-        sm.onPowerDisconnected(graceSec = 3)
+        val idleTest = sm.startTestAlarm()
+        assertEquals(GuardStatus.ALARMING, idleTest.next)
+        assertEquals(listOf(GuardEffect.StartAlarm), idleTest.effects)
+        sm.disarm()
 
-        val testOutcome = sm.startTestAlarm()
-        assertEquals(GuardStatus.ALARMING, testOutcome.next)
-        assertEquals(
-            listOf(GuardEffect.CancelGraceTimer, GuardEffect.StartAlarm),
-            testOutcome.effects
-        )
+        sm.arm(isCharging = true)
+        val armedTest = sm.startTestAlarm()
+        assertEquals(GuardStatus.ARMED, armedTest.next)
+        assertTrue(armedTest.effects.isEmpty())
+
+        sm.onPowerDisconnected(graceSec = 3)
+        val graceTest = sm.startTestAlarm()
+        assertEquals(GuardStatus.GRACE, graceTest.next)
+        assertTrue(graceTest.effects.isEmpty())
     }
 
     @Test

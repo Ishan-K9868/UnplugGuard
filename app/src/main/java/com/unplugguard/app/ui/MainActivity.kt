@@ -154,13 +154,22 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                     onTestAlarm = {
-                        GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_TEST_ALARM)
-                        startActivity(
-                            Intent(this, AlarmActivity::class.java).apply {
-                                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                putExtra(AlarmActivity.EXTRA_IS_TEST, true)
+                        if (uiState.guardStatus == GuardStatus.IDLE) {
+                            val outcome = GuardStateRepository.startTestAlarm()
+                            if (outcome.next == GuardStatus.ALARMING) {
+                                try {
+                                    GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_TEST_ALARM)
+                                    startActivity(
+                                        Intent(this, AlarmActivity::class.java).apply {
+                                            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                            putExtra(AlarmActivity.EXTRA_IS_TEST, true)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                    GuardStateRepository.disarm()
+                                }
                             }
-                        )
+                        }
                     },
                     onOpenSettings = { showSettings = true },
                     onOpenPreSleepCheck = {

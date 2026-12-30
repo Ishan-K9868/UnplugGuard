@@ -630,11 +630,18 @@ fun HomeScreen(
 
             Surface(
                 onClick = onTestAlarm,
-                enabled = uiState.guardStatus != GuardStatus.ALARMING,
+                enabled = uiState.guardStatus == GuardStatus.IDLE,
                 interactionSource = testInteraction,
                 shape = RoundedCornerShape(24.dp),
                 color = poppy.cardElevated,
-                border = BorderStroke(2.dp, poppy.alarmCoral.copy(alpha = 0.7f)),
+                border = BorderStroke(
+                    2.dp,
+                    if (uiState.guardStatus == GuardStatus.IDLE) {
+                        poppy.alarmCoral.copy(alpha = 0.7f)
+                    } else {
+                        poppy.cardStroke
+                    }
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp)
@@ -647,18 +654,23 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
+                    val testColor = if (uiState.guardStatus == GuardStatus.IDLE) poppy.alarmCoral else poppy.inkMuted
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = null,
-                        tint = poppy.alarmCoral,
+                        tint = testColor,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Test Siren (3s blast)",
+                        text = if (uiState.guardStatus == GuardStatus.IDLE) {
+                            "Test Siren (3s blast)"
+                        } else {
+                            "Disarm first to test siren"
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = poppy.alarmCoral
+                        color = testColor
                     )
                 }
             }

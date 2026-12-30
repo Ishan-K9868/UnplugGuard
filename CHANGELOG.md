@@ -4,6 +4,60 @@ All notable changes to **UnplugGuard** (`com.unplugguard.app`).
 
 ---
 
+## [1.4.0] — 2026-12-30 (Remote Safe-Word Notification Trigger)
+
+Added the user-requested **Remote Safe-Word Trigger** so texting your custom safe word from any phone triggers the full UnplugGuard alarm (even when unplugged), plus fixed every finding from an independent adversarial subagent review (`#1`–`#14`).
+
+### Permissions & Privacy
+- **No new `<uses-permission>` entries added** (verified directly in the merged release manifest).
+- Registered `GuardNotificationListenerService` with `android:exported="true"` and `android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"` (required for the Android system Notification Manager to bind; protected by the system signature permission).
+- Notification contents and senders are inspected **strictly in memory on-device** — never logged, stored, or transmitted.
+
+### New Features
+1. **Remote Safe-Word Trigger (`SafeWordMatcher.kt`, `GuardNotificationListenerService.kt`):**
+   - Watches **all app notifications** (WhatsApp, SMS, group chats, etc.) locally once you grant **Notification Access** and configure a custom safe word (blank/OFF by default — no hardcoded public word).
+   - **Exact match only**, case-insensitive, trimmed, collapses internal whitespace runs, strips invisible Unicode/bidi characters (`\u200B`–`\u200F`, `\uFEFF`), and strips trailing `.`, `!`, and `…` (so `"stolen"`, `"Stolen."`, `"STOLEN!"`, `"Stolen…"` match in panic mode, while `"Stolen?"` and `"my bat was stolen"` are ignored).
+   - Works **even when unplugged** (`IDLE`, `ARMED`, or `GRACE` → `ALARMING`); promotes any running 3s test alarm to a real locked alarm requiring authentication.
+   - Ignores UnplugGuard's own notifications, ongoing/persistent notifications, group summaries, outgoing/self inline replies, stale notifications older than listener/arm time (or older than `120s`), and duplicate/reposted notifications (`SafeWordDedupeTracker` LRU + 4s cooldown for non-`MessagingStyle` reposts).
+2. **Settings, Max Protection & Diagnostics (`GuardPreferences.kt`, `SettingsSheet.kt`, `HomeScreen.kt`, `PermissionHelper.kt`):**
+   - Added **Remote Safe-Word Alarm** card in **Settings** with custom word input (surrogate-safe 64-char limit), atomic **Save & Enable** toggle, live match preview, and 1-tap **App Info** / **Allow Access** buttons with Android 13–17 sideloaded *Restricted settings* guidance.
+   - When **Max Protection Mode** is ON and a safe word is configured & enabled, it is **locked** against tampering along with the other strict security controls.
+   - Added compact **Safe-Word Watch ON** / **Safe-Word Setup Incomplete** status card on `HomeScreen` when enabled.
+   - Added **11th row** (`safe_word`) to **Test Everything** (`PASS` when disabled/optional so `"All Systems Ready!"` isn't broken; `FAIL` with `FIX_NOTIFICATION_ACCESS` when enabled without access; `WARN` when enabled with blank word).
+3. **Android 13–17 / Samsung One UI Setup Note:**
+   - Sideloaded APKs hide Notification Access behind *Restricted settings* until unlocked once: open **App Info → ⋮ (top right) → Allow restricted settings**, then enable **UnplugGuard** in **Notification access**.
+
+### Adversarial Review Fixes Applied Before Release
+- **Critical (`#1`):** Removed silent `ALARMING` state mutation without audio when `GuardForegroundService.sendAction(ACTION_REMOTE_ALARM)` fails from the background; instead posts an urgent full-screen fallback notification with `AlarmActivity.EXTRA_REMOTE_TRIGGER = true` (handled in both `onCreate()` and `onNewIntent()`), and updated `restorePersistedStateIfNeeded()` to start the siren if `liveStatus == ALARMING && !alarmController.isActive`.
+- **High (`#2`):** Fixed `PermissionHelper.isNotificationListenerEnabled()` to compare parsed `ComponentName.unflattenFromString(...)` entries (handles both shortened and full component names).
+- **High (`#3`):** Fixed `GuardNotificationListenerService.isSelfMessage()` to treat `msg.person == null` as self (Android inline reply convention), compare `uri` in addition to `key`, compare `name` case-insensitively, and skip `EXTRA_TEXT` fallback when a self message was filtered out.
+- **High (`#4`):** Replaced package-private `getMessagesFromBundleArray()` with public `NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)` and wrapped all bundle/text reads in `try/catch`.
+- **High (`#5`):** Tracked `safeWordArmedAtMs`, failed closed when `listenerConnectedAtMs <= 0L`, and enforced `maxAgeMs = 120_000L` in `SafeWordMatcher.isFresh()`.
+- **High (`#6`):** Added atomic `GuardPreferences.saveAndEnableSafeWord()` and wired `SettingsSheet`'s toggle ON to save & enable the drafted word in one DataStore edit (plus connected it in `MainActivity`).
+- **High (`#7`):** Updated `GuardForegroundService.triggerRemoteSafeWordAlarm()` to return early if a real alarm is already active (preventing elapsed timer resets on duplicate triggers) while still canceling `testAutoStopJob`/`graceJob` and promoting test alarms.
+- **Medium (`#8`–`#10`):** Kept **Test Everything** green when safe word is intentionally disabled; ensured `android:exported="true"` on `GuardNotificationListenerService`; added bounded `allowNonMessagingTrigger()` 4s cooldown for non-`MessagingStyle` reposts.
+- **Low (`#11`–`#14`):** Normalized invisible Unicode (`\u200B`–`\u200F`, `\uFEFF`), ellipsis (`…`), and collapsed whitespace; added safe UTF-16 surrogate truncation in `setSafeWord()`; skipped blank `EXTRA_MESSAGES` cleanly to fallback; preserved `lastUnplugTimestampMs` when promoting from `GRACE`; added `GuardNotificationListenerService` keep rule to `app/proguard-rules.pro`; expanded `SafeWordMatcherTest` to cover all hardened edge cases.
+
+### Real-Device Verification Checklist (S25 Ultra / Android 17)
+1. Install `v1.4.0` over `v1.3.0`, open **Settings → Remote Safe-Word Alarm**, set a word (e.g. `stolen`), toggle ON, tap **App Info → ⋮ → Allow restricted settings**, then **Allow Access** and turn ON **UnplugGuard**.
+2. Text `"stolen"` from a friend's phone (WhatsApp and SMS, even while **unplugged**) → confirm siren blasts at max volume with lock-screen wake and requires fingerprint/PIN to disarm.
+3. Text `"Stolen!"` and `"Stolen."` → confirm they trigger.
+4. Text `"my bat was stolen"` and `"Stolen?"` → confirm they are ignored.
+5. Reply `"stolen"` inline from your own notification shade → confirm it does **not** self-trigger.
+6. Confirm **Test Everything** shows **11** checks including **Remote Safe-Word Watch** (`PASS`).
+
+### Limitations to Know
+- Requires cellular/Wi-Fi connectivity on the phone to receive the message notification (Airplane Mode / no signal blocks incoming texts).
+- Notifications inside isolated **Secure Folder / Work Profile** spaces may not be delivered to the main profile's Notification Listener.
+- On Android 8.0–8.1 (API 26–27), `EXTRA_MESSAGING_PERSON` is unavailable for some older messaging apps.
+
+### Build & Test Results
+- `41/41` JVM unit tests passing (`BatteryStateHelperTest`: 2, `GuardEventAndCheckTest`: 3, `GuardRestorePlannerTest`: 5, `GuardStateMachineTest`: 15, `GuardStateRepositoryTest`: 4, `MaxProtectionAndSelfTestTest`: 3, `SafeWordMatcherTest`: 5, `UpdateCheckerLogicTest`: 4).
+- `assembleDebug`, `assembleRelease` (**2.11 MB** / `2,214,023` bytes), `lintVitalRelease`, and `lintDebug` all passing with zero errors.
+- Same signing cert SHA-256 as `v1.1.0`, `v1.2.0`, and `v1.3.0` (`9b935627615f9ca5f55b74c3bfe05fe9dbbc5a0da51005af7de5c197940d8468`).
+
+---
+
 ## [1.3.0] — 2026-12-30 (Max Protection, Full Self-Test & In-App Updater)
 
 Added the three requested features, plus fixed **every** legitimate finding from an independent adversarial subagent review (`M1`–`M7`, `S1`–`S4`, `U1`–`U7`).

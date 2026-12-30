@@ -62,15 +62,18 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.unplugguard.app.data.GuardPreferences
 import com.unplugguard.app.data.GuardStateRepository
 import com.unplugguard.app.data.GuardStatus
 import com.unplugguard.app.data.ThemeMode
 import com.unplugguard.app.service.GuardForegroundService
 import com.unplugguard.app.ui.theme.UnplugGuardTheme
+import kotlinx.coroutines.flow.first
 
 class AlarmActivity : FragmentActivity() {
 
     private var authErrorMessage by mutableStateOf<String?>(null)
+    private var sawActiveAlarm = false
 
     private val credentialFallbackLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -93,9 +96,32 @@ class AlarmActivity : FragmentActivity() {
                 BackHandler(enabled = true) {}
 
                 // Close automatically once disarmed (or after 3s test alarm finishes).
+                // On cold-process launch from an alarm notification, check DataStore first so we
+                // don't finish before GuardForegroundService restores the persisted ALARMING state.
                 LaunchedEffect(uiState.guardStatus) {
-                    if (uiState.guardStatus == GuardStatus.IDLE) {
+                    if (uiState.guardStatus != GuardStatus.IDLE) {
+                        sawActiveAlarm = true
+                    } else if (sawActiveAlarm) {
                         finish()
+                    } else {
+                        val persistedStatus = try {
+                            GuardPreferences(applicationContext).persistedStateFlow.first().status
+                        } catch (_: Exception) {
+                            GuardStatus.IDLE
+                        }
+                        if (persistedStatus == GuardStatus.IDLE &&
+                            GuardStateRepository.state.value.guardStatus == GuardStatus.IDLE
+                        ) {
+                            finish()
+                        } else if (GuardStateRepository.state.value.guardStatus == GuardStatus.IDLE) {
+                            try {
+                                GuardForegroundService.sendAction(
+                                    this@AlarmActivity,
+                                    GuardForegroundService.ACTION_RESTORE
+                                )
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                 }
 
@@ -302,14 +328,15 @@ class AlarmActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
         }
-        @Suppress("DEPRECATION")
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-        )
     }
 
     private fun requestBiometricDisarm() {
@@ -347,6 +374,8 @@ class AlarmActivity : FragmentActivity() {
                     BiometricPrompt.ERROR_NEGATIVE_BUTTON,
                     BiometricPrompt.ERROR_CANCELED -> Unit
 
+                    BiometricPrompt.ERROR_LOCKOUT,
+                    BiometricPrompt.ERROR_LOCKOUT_PERMANENT,
                     BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
                     BiometricPrompt.ERROR_NO_BIOMETRICS,
                     BiometricPrompt.ERROR_HW_NOT_PRESENT,
@@ -428,7 +457,10 @@ class AlarmActivity : FragmentActivity() {
     }
 
     private fun disarmAlarmAndClose() {
-        GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_DISARM)
+        try {
+            GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_DISARM)
+        } catch (_: Exception) {
+        }
         finish()
     }
 

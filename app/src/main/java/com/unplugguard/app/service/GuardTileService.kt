@@ -10,6 +10,7 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
+import com.unplugguard.app.data.BatteryStateHelper
 import com.unplugguard.app.data.GuardStateRepository
 import com.unplugguard.app.data.GuardStatus
 import com.unplugguard.app.ui.AlarmActivity
@@ -40,27 +41,45 @@ class GuardTileService : TileService() {
                 // Require unlock if locked so nobody can disarm from the lock-screen Quick Panel.
                 if (isLocked) {
                     unlockAndRun {
-                        GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_DISARM)
-                        refreshTile()
+                        if (sendServiceActionSafely(GuardForegroundService.ACTION_DISARM)) {
+                            refreshTile(overrideStatus = GuardStatus.IDLE)
+                        }
                     }
                 } else {
-                    GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_DISARM)
-                    refreshTile()
+                    if (sendServiceActionSafely(GuardForegroundService.ACTION_DISARM)) {
+                        refreshTile(overrideStatus = GuardStatus.IDLE)
+                    }
                 }
             }
 
             GuardStatus.IDLE -> {
                 val chargingNow = checkIsChargingNow()
                 if (chargingNow) {
-                    GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_ARM)
-                    refreshTile()
-                } else {
-                    val intent = Intent(this, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    if (sendServiceActionSafely(GuardForegroundService.ACTION_ARM)) {
+                        refreshTile(overrideStatus = GuardStatus.ARMED)
+                    } else {
+                        launchMainActivity()
                     }
-                    launchActivityFromTile(intent, requestCode = 11)
+                } else {
+                    launchMainActivity()
                 }
             }
+        }
+    }
+
+    private fun launchMainActivity() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        launchActivityFromTile(intent, requestCode = 11)
+    }
+
+    private fun sendServiceActionSafely(action: String): Boolean {
+        return try {
+            GuardForegroundService.sendAction(this, action)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -88,16 +107,13 @@ class GuardTileService : TileService() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         ) ?: return GuardStateRepository.state.value.isCharging
 
-        val status = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val plugged = sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        return plugged != 0 ||
-            status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+        return BatteryStateHelper.isPluggedIn(plugged)
     }
 
-    private fun refreshTile() {
+    private fun refreshTile(overrideStatus: GuardStatus? = null) {
         val tile = qsTile ?: return
-        val status = GuardStateRepository.state.value.guardStatus
+        val status = overrideStatus ?: GuardStateRepository.state.value.guardStatus
         val (tileState, subtitleText, iconRes) = when (status) {
             GuardStatus.ARMED -> Triple(Tile.STATE_ACTIVE, "Armed", android.R.drawable.ic_lock_lock)
             GuardStatus.GRACE -> Triple(Tile.STATE_ACTIVE, "Grace…", android.R.drawable.ic_lock_idle_alarm)

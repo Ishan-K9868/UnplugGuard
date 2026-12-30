@@ -390,15 +390,12 @@ class GuardForegroundService : Service() {
     }
 
     private fun syncBatteryFromIntent(intent: Intent) {
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val isCharging = plugged != 0 ||
-            status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+        val isCharging = com.unplugguard.app.data.BatteryStateHelper.isPluggedIn(plugged)
 
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 0
+        val pct = com.unplugguard.app.data.BatteryStateHelper.batteryPercentage(level, scale)
 
         GuardStateRepository.updateBattery(isCharging, pct)
     }

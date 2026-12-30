@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +31,8 @@ data class GuardSettings(
     val batteryPopupDismissed: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
-    val rearmOnPlugIn: Boolean = false
+    val rearmOnPlugIn: Boolean = false,
+    val lastEvent: LastGuardEvent? = null
 )
 
 class GuardPreferences(private val context: Context) {
@@ -46,11 +48,26 @@ class GuardPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val REARM_ON_PLUG_IN = booleanPreferencesKey("rearm_on_plug_in")
+        val LAST_EVENT_TS = longPreferencesKey("last_event_ts")
+        val LAST_EVENT_OUTCOME = stringPreferencesKey("last_event_outcome")
+        val LAST_EVENT_DURATION_SEC = intPreferencesKey("last_event_duration_sec")
     }
 
     val settingsFlow: Flow<GuardSettings> = context.guardDataStore.data.map { prefs ->
         val rawTheme = prefs[Keys.THEME_MODE]
         val parsedTheme = ThemeMode.entries.firstOrNull { it.name == rawTheme } ?: ThemeMode.SYSTEM
+        val lastTs = prefs[Keys.LAST_EVENT_TS] ?: 0L
+        val lastOutcomeRaw = prefs[Keys.LAST_EVENT_OUTCOME]
+        val lastOutcome = GuardEventOutcome.entries.firstOrNull { it.name == lastOutcomeRaw }
+        val lastEvent = if (lastTs > 0L && lastOutcome != null) {
+            LastGuardEvent(
+                timestampMs = lastTs,
+                outcome = lastOutcome,
+                durationSec = (prefs[Keys.LAST_EVENT_DURATION_SEC] ?: 0).coerceAtLeast(0)
+            )
+        } else {
+            null
+        }
         GuardSettings(
             graceSec = prefs[Keys.GRACE_SEC] ?: 3,
             strobe = prefs[Keys.STROBE] ?: true,
@@ -61,7 +78,8 @@ class GuardPreferences(private val context: Context) {
             batteryPopupDismissed = prefs[Keys.BATTERY_POPUP_DISMISSED] ?: false,
             themeMode = parsedTheme,
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
-            rearmOnPlugIn = prefs[Keys.REARM_ON_PLUG_IN] ?: false
+            rearmOnPlugIn = prefs[Keys.REARM_ON_PLUG_IN] ?: false,
+            lastEvent = lastEvent
         )
     }
 
@@ -104,6 +122,22 @@ class GuardPreferences(private val context: Context) {
 
     suspend fun setRearmOnPlugIn(enabled: Boolean) {
         context.guardDataStore.edit { it[Keys.REARM_ON_PLUG_IN] = enabled }
+    }
+
+    suspend fun recordLastEvent(event: LastGuardEvent) {
+        context.guardDataStore.edit { prefs ->
+            prefs[Keys.LAST_EVENT_TS] = event.timestampMs
+            prefs[Keys.LAST_EVENT_OUTCOME] = event.outcome.name
+            prefs[Keys.LAST_EVENT_DURATION_SEC] = event.durationSec.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun clearLastEvent() {
+        context.guardDataStore.edit { prefs ->
+            prefs.remove(Keys.LAST_EVENT_TS)
+            prefs.remove(Keys.LAST_EVENT_OUTCOME)
+            prefs.remove(Keys.LAST_EVENT_DURATION_SEC)
+        }
     }
 
     companion object {

@@ -20,10 +20,12 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.unplugguard.app.UnplugGuardApp
 import com.unplugguard.app.data.GuardEffect
+import com.unplugguard.app.data.GuardEventOutcome
 import com.unplugguard.app.data.GuardPreferences
 import com.unplugguard.app.data.GuardSettings
 import com.unplugguard.app.data.GuardStateRepository
 import com.unplugguard.app.data.GuardStatus
+import com.unplugguard.app.data.LastGuardEvent
 import com.unplugguard.app.ui.AlarmActivity
 import com.unplugguard.app.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +50,7 @@ class GuardForegroundService : Service() {
     private var graceJob: Job? = null
     private var elapsedJob: Job? = null
     private var testAutoStopJob: Job? = null
+    private var lastUnplugTimestampMs: Long? = null
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -56,6 +59,11 @@ class GuardForegroundService : Service() {
 
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     val outcome = GuardStateRepository.onPowerDisconnected(currentSettings.graceSec)
+                    if (outcome.previous == GuardStatus.ARMED &&
+                        (outcome.next == GuardStatus.GRACE || outcome.next == GuardStatus.ALARMING)
+                    ) {
+                        lastUnplugTimestampMs = System.currentTimeMillis()
+                    }
                     handleEffects(outcome.effects)
                     updateNotificationForState()
                     requestTileRefresh()
@@ -66,6 +74,9 @@ class GuardForegroundService : Service() {
                         disarmOnReplug = currentSettings.disarmOnReplug,
                         rearmOnPlugIn = currentSettings.rearmOnPlugIn
                     )
+                    if (outcome.previous == GuardStatus.GRACE && outcome.next == GuardStatus.IDLE) {
+                        recordLastEventIfPending(GuardEventOutcome.REPLUG_DISARMED)
+                    }
                     handleEffects(outcome.effects)
                     updateNotificationForState()
                     requestTileRefresh()
@@ -324,12 +335,39 @@ class GuardForegroundService : Service() {
     }
 
     private fun disarmAndStop() {
+        val currentState = GuardStateRepository.state.value
+        if (!currentState.isTestAlarm) {
+            when (currentState.guardStatus) {
+                GuardStatus.ALARMING -> recordLastEventIfPending(GuardEventOutcome.ALARM_DISARMED)
+                GuardStatus.GRACE -> recordLastEventIfPending(GuardEventOutcome.GRACE_CANCELLED)
+                else -> Unit
+            }
+        }
         cancelTimers()
         GuardStateRepository.disarm()
         alarmController.stop()
         notificationManager.cancel(UnplugGuardApp.NOTIFICATION_ID_ALARM)
         requestTileRefresh()
-        stopGuardService()
+        if (currentSettings.rearmOnPlugIn) {
+            promoteToForeground(includeMediaPlayback = false)
+            updateNotificationForState()
+        } else {
+            stopGuardService()
+        }
+    }
+
+    private fun recordLastEventIfPending(outcome: GuardEventOutcome) {
+        val unplugTs = lastUnplugTimestampMs ?: return
+        lastUnplugTimestampMs = null
+        val durationSec = ((System.currentTimeMillis() - unplugTs) / 1000L).toInt().coerceAtLeast(0)
+        val event = LastGuardEvent(
+            timestampMs = unplugTs,
+            outcome = outcome,
+            durationSec = durationSec
+        )
+        serviceScope.launch {
+            preferences.recordLastEvent(event)
+        }
     }
 
     private fun stopGuardService() {

@@ -36,14 +36,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -55,6 +58,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -95,6 +99,8 @@ fun HomeScreen(
     onArmOrDisarm: () -> Unit,
     onTestAlarm: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenPreSleepCheck: () -> Unit,
+    onClearLastEvent: () -> Unit,
     onToggleDarkMode: () -> Unit,
     onFixNotifications: () -> Unit,
     onFixFullScreenIntent: () -> Unit,
@@ -491,6 +497,124 @@ fun HomeScreen(
                             fontWeight = FontWeight.Bold,
                             color = poppy.inkPrimary
                         )
+                    }
+                }
+            }
+
+            // One-tap Pre-Sleep Check Card
+            val preSleep = permissionStatus.toPreSleepResult(settings.graceSec)
+            Surface(
+                onClick = onOpenPreSleepCheck,
+                shape = RoundedCornerShape(24.dp),
+                color = if (preSleep.allReady) poppy.armedContainer else poppy.graceContainer,
+                border = BorderStroke(
+                    1.5.dp,
+                    if (preSleep.allReady) poppy.armedMint.copy(alpha = 0.45f) else poppy.graceAmber.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (preSleep.allReady) poppy.armedMint else poppy.graceAmber,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bedtime,
+                                    contentDescription = null,
+                                    tint = if (preSleep.allReady) poppy.onArmed else poppy.onGrace,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = "Pre-Sleep Check",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = poppy.inkPrimary
+                            )
+                            Text(
+                                text = if (preSleep.allReady) {
+                                    "0s grace, DND, battery & full-screen ready"
+                                } else {
+                                    "Tap to verify ${preSleep.totalCount - preSleep.readyCount} item(s) before sleeping"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = poppy.inkMuted
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (preSleep.allReady) poppy.armedMint else poppy.stickerYellow
+                    ) {
+                        Text(
+                            text = "${preSleep.readyCount}/${preSleep.totalCount}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (preSleep.allReady) poppy.onArmed else poppy.onStickerYellow,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            // Tiny offline Last Event log card (appears only after a real unplug event)
+            settings.lastEvent?.let { lastEvent ->
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = poppy.cardElevated,
+                    border = BorderStroke(1.5.dp, poppy.cardStroke),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = poppy.violetPop,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = lastEvent.formatSummary(lastEvent.formatLocalTime()),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = poppy.inkPrimary
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearLastEvent,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear last event",
+                                tint = poppy.inkMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

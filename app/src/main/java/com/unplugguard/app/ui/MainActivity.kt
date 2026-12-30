@@ -114,6 +114,7 @@ class MainActivity : FragmentActivity() {
                 val uiState by GuardStateRepository.state.collectAsStateWithLifecycle()
                 val permissionStatus by permissionState
                 var showSettings by remember { mutableStateOf(false) }
+                var showPreSleepCheck by remember { mutableStateOf(false) }
                 val showBatteryDialog by showBatteryDialogState
                 val customToneTitle by customToneTitleState
 
@@ -162,6 +163,13 @@ class MainActivity : FragmentActivity() {
                         )
                     },
                     onOpenSettings = { showSettings = true },
+                    onOpenPreSleepCheck = {
+                        refreshPermissions()
+                        showPreSleepCheck = true
+                    },
+                    onClearLastEvent = {
+                        scope.launch { preferences.clearLastEvent() }
+                    },
                     onToggleDarkMode = {
                         val nextMode = if (isDarkNow) ThemeMode.LIGHT else ThemeMode.DARK
                         scope.launch { preferences.setThemeMode(nextMode) }
@@ -189,6 +197,58 @@ class MainActivity : FragmentActivity() {
                         showBatteryDialogState.value = true
                     }
                 )
+
+                if (showPreSleepCheck) {
+                    PreSleepCheckSheet(
+                        uiState = uiState,
+                        graceSec = settings.graceSec,
+                        permissionStatus = permissionStatus,
+                        onDismiss = { showPreSleepCheck = false },
+                        onRefresh = { refreshPermissions() },
+                        onSetZeroGrace = { scope.launch { preferences.setGraceSec(0) } },
+                        onFixBattery = {
+                            showPreSleepCheck = false
+                            showBatteryDialogState.value = true
+                        },
+                        onFixFullScreenIntent = {
+                            PermissionHelper.launchSafely(
+                                this,
+                                PermissionHelper.fullScreenIntentSettingsIntent(this),
+                                PermissionHelper.appDetailsSettingsIntent(this)
+                            )
+                        },
+                        onFixNotifications = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !permissionStatus.notificationsGranted
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                PermissionHelper.launchSafely(
+                                    this,
+                                    PermissionHelper.notificationSettingsIntent(this)
+                                )
+                            }
+                        },
+                        onFixDnd = {
+                            PermissionHelper.launchSafely(
+                                this,
+                                PermissionHelper.dndSettingsIntent(),
+                                PermissionHelper.soundSettingsIntent()
+                            )
+                        },
+                        onFixAlarmStream = {
+                            PermissionHelper.launchSafely(
+                                this,
+                                PermissionHelper.soundSettingsIntent()
+                            )
+                        },
+                        onArmNow = {
+                            if (uiState.isCharging && uiState.guardStatus == GuardStatus.IDLE) {
+                                GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_ARM)
+                            }
+                        }
+                    )
+                }
 
                 if (showSettings) {
                     SettingsSheet(

@@ -2,20 +2,22 @@
 
 100% offline Android anti-theft charger-unplug alarm built with Kotlin, Jetpack Compose, and **Material 3 Expressive**.
 
-## Download APK
+## Download APK (v1.1.0 — 2.0 MB R8 Shrunk!)
 
-[![Download UnplugGuard APK](https://img.shields.io/badge/Download-UnplugGuard--debug.apk-6B38FB?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-debug.apk)
+[![Download UnplugGuard v1.1.0 APK](https://img.shields.io/badge/Download-v1.1.0%20APK%20(2.0%20MB)-00C258?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.1.0-release.apk)
 
-- **Direct APK Download:** [UnplugGuard-debug.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-debug.apk) (~20 MB, v1.0.0)
+- **Recommended (R8 Shrunk Release, 2.0 MB):** [UnplugGuard-v1.1.0-release.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.1.0-release.apk)
+  - **SHA-256:** `84bb38e0d570365919a221e327bc434fc889c37026aca953d397c78f22de7481`
+- **Debug Build (20 MB):** [UnplugGuard-debug.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-debug.apk)
+  - **SHA-256:** `284499ede69dbca5a6c96f7d4e82aff3dbccc1108dfe5c64cb67c1ea5cf3e375`
 - **GitHub Releases Page:** [Latest Release](https://github.com/Ishan-K9868/UnplugGuard/releases/latest)
-- **SHA-256:** `d0c2e95cd5e55694971b711aa6321c8dcc4effd2c614908780cb27e7a3ecf0f0`
 
 ### Quick Install Steps
-1. Download **[UnplugGuard-debug.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-debug.apk)** on your Android phone and tap it to install.
-2. Allow **Install unknown apps** for your browser / Files app if prompted (tap **More details → Install anyway** if Play Protect shows an unrecognized developer notice—normal for self-built debug APKs).
+1. Download **[UnplugGuard-v1.1.0-release.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.1.0-release.apk)** on your Android phone and tap it to install.
+2. Allow **Install unknown apps** for your browser / Files app if prompted (tap **More details → Install anyway** if Play Protect shows an unrecognized developer notice—normal for self-built APKs).
    - *Samsung One UI:* If **Auto Blocker** (*Settings → Security and privacy → Auto Blocker*) blocks sideloading, turn it off just for the install and turn it back on afterward.
 3. On first launch, complete the **Setup Checklist** and accept the **Battery Optimization** popup (**Unrestricted**). On Samsung phones, also add UnplugGuard to *Device care → Battery → Background usage limits → Never auto sleeping apps*.
-4. Open **Settings** and select **`0s Instant`** before sleeping on a train, then tap **Test Siren (3s blast)** once while locked.
+4. Tap the **Pre-Sleep Check** card before sleeping to verify all 6 items (`0s` grace, battery, full-screen alert, notifications, DND allows alarms, and alarm audio stream), then test **Test Siren (3s blast)** once while locked.
 
 ---
 
@@ -23,6 +25,8 @@
 
 - **Zero `INTERNET` permission** — no ads, no analytics, no accounts
 - **0% background drain when disarmed** (default) — listeners only run while armed (or in optional standby mode)
+- **One-tap Pre-Sleep Check** — live 6-point readiness check (`0s` grace, battery optimization, full-screen alert, notifications, DND alarm override, alarm audio stream)
+- **Offline Last Event log** — records timestamp, outcome, and duration locally in DataStore (e.g., `Last unplug: 02:41 AM • disarmed in 8s`)
 - **Instant trigger (`0s`)** or configurable `1s / 3s / 5s` grace period
 - **Volume-button guard** — locks `STREAM_ALARM` to max and blocks Volume Down / Mute while ringing
 - **Lock-screen wake + Biometric / PIN disarm** (`FragmentActivity` + `BiometricPrompt`)
@@ -31,12 +35,14 @@
 - **Optional Auto-Arm on Screen Off** toggle — auto-arms when locking your phone while charging
 - **Quick Settings Tile** for 1-tap arm/disarm (requires unlock before disarming from lock screen)
 - **Light (`Daylight Arcade`) & Dark (`Midnight Express`)** themes with optional Material You Dynamic Color
+- **R8 shrunk release build** (`2.0 MB` vs `20 MB` debug) & **GitHub Actions CI/Release** (`.github/workflows/android.yml`)
 
 ## Build & Test
 
 ```bash
-./gradlew assembleDebug
 ./gradlew testDebugUnitTest
+./gradlew assembleDebug
+./gradlew assembleRelease
 ./gradlew lintDebug
 ```
 

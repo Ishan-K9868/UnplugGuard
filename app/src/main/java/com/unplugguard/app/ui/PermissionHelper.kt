@@ -6,19 +6,34 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.unplugguard.app.data.PreSleepCheckResult
 
 data class PermissionStatus(
     val notificationsGranted: Boolean,
     val fullScreenIntentGranted: Boolean,
-    val batteryUnrestricted: Boolean
+    val batteryUnrestricted: Boolean,
+    val dndAllowsAlarms: Boolean = true,
+    val alarmStreamReady: Boolean = true,
+    val alarmVolume: Int = 0,
+    val alarmMaxVolume: Int = 0
 ) {
     val allGranted: Boolean
         get() = notificationsGranted && fullScreenIntentGranted && batteryUnrestricted
+
+    fun toPreSleepResult(graceSec: Int): PreSleepCheckResult = PreSleepCheckResult(
+        graceIsInstant = graceSec == 0,
+        batteryUnrestricted = batteryUnrestricted,
+        fullScreenIntentGranted = fullScreenIntentGranted,
+        notificationsGranted = notificationsGranted,
+        dndAllowsAlarms = dndAllowsAlarms,
+        alarmStreamReady = alarmStreamReady
+    )
 }
 
 object PermissionHelper {
@@ -36,8 +51,9 @@ object PermissionHelper {
             true
         }
 
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
         val fullScreenOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() ?: true
+            notificationManager?.canUseFullScreenIntent() ?: true
         } else {
             true
         }
@@ -45,10 +61,52 @@ object PermissionHelper {
         val batteryOk = context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
 
+        val dndAllowsAlarms = try {
+            val filter = notificationManager?.currentInterruptionFilter
+                ?: NotificationManager.INTERRUPTION_FILTER_ALL
+            val priorityCategories = notificationManager?.notificationPolicy?.priorityCategories ?: 0
+            if (filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+                true
+            } else {
+                PreSleepCheckResult.evaluateDndAllowsAlarms(
+                    interruptionFilter = filter,
+                    priorityCategories = priorityCategories,
+                    filterAll = NotificationManager.INTERRUPTION_FILTER_ALL,
+                    filterAlarms = NotificationManager.INTERRUPTION_FILTER_ALARMS,
+                    filterPriority = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                    priorityCategoryAlarmsFlag = NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
+                )
+            }
+        } catch (_: Exception) {
+            true
+        }
+
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val alarmMax = try {
+            audioManager?.getStreamMaxVolume(AudioManager.STREAM_ALARM) ?: 0
+        } catch (_: Exception) {
+            0
+        }
+        val alarmVol = try {
+            audioManager?.getStreamVolume(AudioManager.STREAM_ALARM) ?: 0
+        } catch (_: Exception) {
+            0
+        }
+        val alarmMuted = try {
+            audioManager?.isStreamMute(AudioManager.STREAM_ALARM) ?: false
+        } catch (_: Exception) {
+            false
+        }
+        val alarmReady = alarmMax > 0 && !alarmMuted
+
         return PermissionStatus(
             notificationsGranted = notificationsOk,
             fullScreenIntentGranted = fullScreenOk,
-            batteryUnrestricted = batteryOk
+            batteryUnrestricted = batteryOk,
+            dndAllowsAlarms = dndAllowsAlarms,
+            alarmStreamReady = alarmReady,
+            alarmVolume = alarmVol,
+            alarmMaxVolume = alarmMax
         )
     }
 
@@ -77,6 +135,16 @@ object PermissionHelper {
 
     fun batteryOptimizationListIntent(): Intent =
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    fun dndSettingsIntent(): Intent =
+        Intent("android.settings.ZEN_MODE_PRIORITY_SETTINGS").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    fun soundSettingsIntent(): Intent =
+        Intent(Settings.ACTION_SOUND_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 

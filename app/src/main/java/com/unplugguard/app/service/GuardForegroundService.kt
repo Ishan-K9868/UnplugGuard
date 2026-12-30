@@ -176,6 +176,7 @@ class GuardForegroundService : Service() {
         latestStartId = startId
         // Critical: promote immediately inside onStartCommand() to prevent ForegroundServiceDidNotStartInTimeException.
         val isAlarmStart = intent?.action == ACTION_TEST_ALARM ||
+            intent?.action == ACTION_REMOTE_ALARM ||
             GuardStateRepository.state.value.guardStatus == GuardStatus.ALARMING
         promoteToForeground(includeMediaPlayback = isAlarmStart)
 
@@ -249,6 +250,10 @@ class GuardForegroundService : Service() {
                 startTestAlarmSequence()
             }
 
+            ACTION_REMOTE_ALARM -> {
+                triggerRemoteSafeWordAlarm()
+            }
+
             ACTION_DISARM -> {
                 disarmAndStop(startId)
             }
@@ -268,10 +273,16 @@ class GuardForegroundService : Service() {
         // Wait for any in-flight DataStore state write in this process before reading persisted state.
         lastPersistJob?.join()
         syncStickyBattery()
-        // If this process is already holding a live non-IDLE state, don't overwrite it with a potentially lagging read.
-        if (GuardStateRepository.state.value.guardStatus != GuardStatus.IDLE) {
-            updateNotificationForState()
-            requestTileRefresh()
+        // If this process is already holding a live non-IDLE state, don't overwrite it with a potentially lagging read —
+        // unless it's ALARMING with a stopped AlarmController (e.g. after fallback), in which case start the siren.
+        val liveStatus = GuardStateRepository.state.value.guardStatus
+        if (liveStatus != GuardStatus.IDLE) {
+            if (liveStatus == GuardStatus.ALARMING && !alarmController.isActive) {
+                triggerAlarm(isTest = GuardStateRepository.state.value.isTestAlarm)
+            } else {
+                updateNotificationForState()
+                requestTileRefresh()
+            }
             return
         }
 
@@ -513,6 +524,34 @@ class GuardForegroundService : Service() {
                 }
             }
         }
+    }
+
+    private fun triggerRemoteSafeWordAlarm() {
+        val currentState = GuardStateRepository.state.value
+        val alreadyRealAlarming = currentState.guardStatus == GuardStatus.ALARMING && !currentState.isTestAlarm
+        if (alreadyRealAlarming && alarmController.isActive) {
+            return
+        }
+        // Always cancel any running test auto-stop or grace timer so a real remote trigger cannot auto-stop.
+        testAutoStopJob?.cancel()
+        testAutoStopJob = null
+        graceJob?.cancel()
+        graceJob = null
+
+        val previousStatus = currentState.guardStatus
+        GuardStateRepository.triggerRemoteAlarm()
+        if (!alreadyRealAlarming) {
+            val ts = if (previousStatus == GuardStatus.GRACE && lastUnplugTimestampMs != null) {
+                lastUnplugTimestampMs!!
+            } else {
+                System.currentTimeMillis()
+            }
+            lastUnplugTimestampMs = ts
+            persistGuardState(GuardStatus.ALARMING, ts)
+        }
+        // triggerAlarm() releases graceWakeLock strictly after alarmController.start() acquires alarm wake lock.
+        triggerAlarm(isTest = false)
+        updateNotificationForState()
     }
 
     private fun triggerAlarm(isTest: Boolean, initialSavedVolume: Int? = null) {
@@ -765,6 +804,7 @@ class GuardForegroundService : Service() {
         const val ACTION_STANDBY = "com.unplugguard.app.action.STANDBY"
         const val ACTION_STOP_STANDBY = "com.unplugguard.app.action.STOP_STANDBY"
         const val ACTION_TEST_ALARM = "com.unplugguard.app.action.TEST_ALARM"
+        const val ACTION_REMOTE_ALARM = "com.unplugguard.app.action.REMOTE_ALARM"
         const val ACTION_RESTORE = "com.unplugguard.app.action.RESTORE"
 
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"

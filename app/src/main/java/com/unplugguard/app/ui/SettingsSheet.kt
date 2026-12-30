@@ -19,7 +19,9 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -27,11 +29,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.unplugguard.app.data.GuardPreferences
 import com.unplugguard.app.data.GuardSettings
+import com.unplugguard.app.data.SafeWordMatcher
 import com.unplugguard.app.data.ThemeMode
 import com.unplugguard.app.ui.theme.GuardTheme
 
@@ -46,6 +54,7 @@ import com.unplugguard.app.ui.theme.GuardTheme
 @Composable
 fun SettingsSheet(
     settings: GuardSettings,
+    notificationAccessGranted: Boolean,
     appVersionName: String,
     customToneTitle: String?,
     onDismiss: () -> Unit,
@@ -56,6 +65,11 @@ fun SettingsSheet(
     onAutoArmChange: (Boolean) -> Unit,
     onRearmOnPlugInChange: (Boolean) -> Unit,
     onDisarmOnReplugChange: (Boolean) -> Unit,
+    onSafeWordEnabledChange: (Boolean) -> Unit,
+    onSaveAndEnableSafeWord: (String) -> Unit,
+    onSafeWordChange: (String) -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenAppInfo: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onSelectSystemDefaultTone: () -> Unit,
@@ -278,6 +292,120 @@ fun SettingsSheet(
                     enabled = !lockedByMax,
                     onCheckedChange = onDisarmOnReplugChange
                 )
+            }
+
+            // Remote Safe-Word Trigger Card
+            val safeWordLocked = settings.isSafeWordLockedByMaxProtection
+            var safeWordDraft by remember(settings.safeWord) { mutableStateOf(settings.safeWord) }
+            val normalizedDraft = SafeWordMatcher.normalize(safeWordDraft)
+            SettingsGroupCard(
+                eyebrow = if (safeWordLocked) {
+                    "REMOTE SAFE-WORD · LOCKED BY MAX PROTECTION"
+                } else {
+                    "REMOTE SAFE-WORD ALARM"
+                }
+            ) {
+                ToggleRow(
+                    title = "Alarm on Safe Word",
+                    subtitle = "Watches all app notifications (WhatsApp, SMS, group chats, etc.) locally for an exact match (ignores case and trailing . / !). Works even when unplugged.",
+                    checked = settings.safeWordEnabled,
+                    enabled = !safeWordLocked && (settings.safeWordEnabled || normalizedDraft.isNotEmpty()),
+                    onCheckedChange = { enabled ->
+                        if (enabled) {
+                            onSaveAndEnableSafeWord(normalizedDraft)
+                        } else {
+                            onSafeWordEnabledChange(false)
+                        }
+                    }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = safeWordDraft,
+                        onValueChange = { if (it.length <= 64) safeWordDraft = it },
+                        enabled = !safeWordLocked,
+                        singleLine = true,
+                        label = { Text("Safe word") },
+                        placeholder = { Text("e.g. stolen") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        enabled = !safeWordLocked && normalizedDraft != settings.safeWord,
+                        onClick = { onSafeWordChange(normalizedDraft) },
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (normalizedDraft.isNotEmpty()) {
+                    Text(
+                        text = "Matches exactly \"$normalizedDraft\" (also \"${normalizedDraft.replaceFirstChar { it.uppercase() }}!\" / \".\"). Ignores sentences and \"?\".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = poppy.inkMuted
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (notificationAccessGranted) poppy.armedContainer else poppy.graceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = if (notificationAccessGranted) poppy.armedMint else poppy.graceAmber
+                            )
+                            Text(
+                                text = if (notificationAccessGranted) {
+                                    "Notification Access Granted"
+                                } else {
+                                    "Notification Access Needed"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = poppy.inkPrimary
+                            )
+                        }
+                        if (!notificationAccessGranted) {
+                            Text(
+                                text = "Android 13–17 sideloaded apps: open App Info → ⋮ → Allow restricted settings first, then turn ON UnplugGuard in Notification access.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = poppy.inkMuted
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onOpenAppInfo,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("App Info", fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = onOpenNotificationAccess,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1.3f)
+                                ) {
+                                    Text("Allow Access", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             OutlinedButton(

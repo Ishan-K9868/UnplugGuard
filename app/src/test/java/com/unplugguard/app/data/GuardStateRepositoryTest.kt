@@ -59,4 +59,14 @@ class GuardStateRepositoryTest {
         assertEquals(GuardStatus.ARMED, replug.next)
         assertEquals(0, GuardStateRepository.state.value.graceRemainingSec)
     }
+
+    @Test
+    fun triggerRemoteAlarm_promotesTestAlarmToRealAlarm() {
+        GuardStateRepository.startTestAlarm()
+        assertTrue(GuardStateRepository.state.value.isTestAlarm)
+
+        val remote = GuardStateRepository.triggerRemoteAlarm()
+        assertEquals(GuardStatus.ALARMING, remote.next)
+        assertFalse(GuardStateRepository.state.value.isTestAlarm)
+    }
 }

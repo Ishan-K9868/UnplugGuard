@@ -15,7 +15,8 @@ enum class SelfTestFixAction {
     FIX_NOTIFICATIONS,
     FIX_DND,
     FIX_ALARM_STREAM,
-    OPEN_LOCK_SETTINGS
+    OPEN_LOCK_SETTINGS,
+    FIX_NOTIFICATION_ACCESS
 }
 
 data class SelfTestItem(

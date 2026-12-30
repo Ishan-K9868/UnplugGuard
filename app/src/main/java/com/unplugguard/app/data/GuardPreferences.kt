@@ -33,6 +33,8 @@ data class GuardSettings(
     val useDynamicColor: Boolean = false,
     val rearmOnPlugIn: Boolean = false,
     val maxProtection: Boolean = false,
+    val safeWordEnabled: Boolean = false,
+    val safeWord: String = "",
     val lastEvent: LastGuardEvent? = null
 ) {
     /**
@@ -51,6 +53,9 @@ data class GuardSettings(
     } else {
         this
     }
+
+    val isSafeWordLockedByMaxProtection: Boolean
+        get() = maxProtection && safeWordEnabled && SafeWordMatcher.isConfigured(safeWord)
 }
 
 data class PersistedGuardState(
@@ -73,6 +78,8 @@ class GuardPreferences(private val context: Context) {
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val REARM_ON_PLUG_IN = booleanPreferencesKey("rearm_on_plug_in")
         val MAX_PROTECTION = booleanPreferencesKey("max_protection")
+        val SAFE_WORD_ENABLED = booleanPreferencesKey("safe_word_enabled")
+        val SAFE_WORD = stringPreferencesKey("safe_word")
         val LAST_EVENT_TS = longPreferencesKey("last_event_ts")
         val LAST_EVENT_OUTCOME = stringPreferencesKey("last_event_outcome")
         val LAST_EVENT_DURATION_SEC = intPreferencesKey("last_event_duration_sec")
@@ -120,6 +127,8 @@ class GuardPreferences(private val context: Context) {
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
             rearmOnPlugIn = prefs[Keys.REARM_ON_PLUG_IN] ?: false,
             maxProtection = prefs[Keys.MAX_PROTECTION] ?: false,
+            safeWordEnabled = prefs[Keys.SAFE_WORD_ENABLED] ?: false,
+            safeWord = prefs[Keys.SAFE_WORD] ?: "",
             lastEvent = lastEvent
         ).effective()
     }
@@ -191,6 +200,54 @@ class GuardPreferences(private val context: Context) {
                 prefs[Keys.DISARM_ON_REPLUG] = false
             }
         }
+    }
+
+    suspend fun setSafeWordEnabled(enabled: Boolean) {
+        context.guardDataStore.edit { prefs ->
+            val currentWord = prefs[Keys.SAFE_WORD].orEmpty()
+            val locked = prefs[Keys.MAX_PROTECTION] == true &&
+                prefs[Keys.SAFE_WORD_ENABLED] == true &&
+                SafeWordMatcher.isConfigured(currentWord)
+            if (locked && !enabled) return@edit
+            if (enabled && !SafeWordMatcher.isConfigured(currentWord)) return@edit
+            prefs[Keys.SAFE_WORD_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setSafeWord(word: String) {
+        val cleaned = truncateSafely(SafeWordMatcher.normalize(word), 64)
+        context.guardDataStore.edit { prefs ->
+            val locked = prefs[Keys.MAX_PROTECTION] == true &&
+                prefs[Keys.SAFE_WORD_ENABLED] == true &&
+                SafeWordMatcher.isConfigured(prefs[Keys.SAFE_WORD].orEmpty())
+            if (locked) return@edit
+            prefs[Keys.SAFE_WORD] = cleaned
+            if (cleaned.isEmpty()) {
+                prefs[Keys.SAFE_WORD_ENABLED] = false
+            }
+        }
+    }
+
+    suspend fun saveAndEnableSafeWord(word: String) {
+        val cleaned = truncateSafely(SafeWordMatcher.normalize(word), 64)
+        context.guardDataStore.edit { prefs ->
+            val locked = prefs[Keys.MAX_PROTECTION] == true &&
+                prefs[Keys.SAFE_WORD_ENABLED] == true &&
+                SafeWordMatcher.isConfigured(prefs[Keys.SAFE_WORD].orEmpty())
+            if (locked) return@edit
+            if (cleaned.isEmpty()) return@edit
+            prefs[Keys.SAFE_WORD] = cleaned
+            prefs[Keys.SAFE_WORD_ENABLED] = true
+        }
+    }
+
+    private fun truncateSafely(text: String, maxChars: Int): String {
+        if (text.length <= maxChars) return text
+        var end = maxChars
+        if (end > 0 && Character.isHighSurrogate(text[end - 1])) {
+            end -= 1
+        }
+        return text.substring(0, end)
     }
 
     suspend fun saveActiveGuardState(status: GuardStatus, unplugTimestampMs: Long? = null) {

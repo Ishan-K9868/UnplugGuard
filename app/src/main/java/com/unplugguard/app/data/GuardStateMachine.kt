@@ -99,6 +99,21 @@ class GuardStateMachine(initialStatus: GuardStatus = GuardStatus.IDLE) {
         return TransitionOutcome(prev, currentStatus, listOf(GuardEffect.StartAlarm))
     }
 
+    /**
+     * Triggered by a remote safe-word notification. Works even when unplugged (IDLE),
+     * cancels any running grace countdown, and keeps an already-active real alarm ringing.
+     */
+    fun triggerRemoteAlarm(): TransitionOutcome {
+        val prev = currentStatus
+        val effects = when (prev) {
+            GuardStatus.GRACE -> listOf(GuardEffect.CancelGraceTimer, GuardEffect.StartAlarm)
+            GuardStatus.ALARMING -> emptyList()
+            GuardStatus.IDLE, GuardStatus.ARMED -> listOf(GuardEffect.StartAlarm)
+        }
+        currentStatus = GuardStatus.ALARMING
+        return TransitionOutcome(prev, currentStatus, effects)
+    }
+
     fun disarm(): TransitionOutcome {
         val prev = currentStatus
         val effects = when (prev) {

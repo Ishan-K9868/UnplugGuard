@@ -26,7 +26,8 @@ data class PermissionStatus(
     val alarmVolumeFixed: Boolean = false,
     val isDeviceSecure: Boolean = true,
     val hasVibrator: Boolean = true,
-    val hasFlash: Boolean = true
+    val hasFlash: Boolean = true,
+    val notificationAccessGranted: Boolean = false
 ) {
     val allGranted: Boolean
         get() = notificationsGranted && fullScreenIntentGranted && batteryUnrestricted
@@ -50,6 +51,22 @@ object PermissionHelper {
 
     fun isSamsungDevice(): Boolean =
         Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+
+    fun isNotificationListenerEnabled(context: Context): Boolean = try {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        val expected = android.content.ComponentName(
+            context,
+            com.unplugguard.app.service.GuardNotificationListenerService::class.java
+        )
+        enabled.split(':').any { entry ->
+            android.content.ComponentName.unflattenFromString(entry.trim()) == expected
+        }
+    } catch (_: Exception) {
+        false
+    }
 
     fun checkStatus(context: Context): PermissionStatus {
         val notificationsOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -147,6 +164,8 @@ object PermissionHelper {
             false
         }
 
+        val notifAccessOk = isNotificationListenerEnabled(context)
+
         return PermissionStatus(
             notificationsGranted = notificationsOk,
             fullScreenIntentGranted = fullScreenOk,
@@ -158,7 +177,8 @@ object PermissionHelper {
             alarmVolumeFixed = volumeFixed,
             isDeviceSecure = isSecure,
             hasVibrator = hasVibrator,
-            hasFlash = hasFlash
+            hasFlash = hasFlash,
+            notificationAccessGranted = notifAccessOk
         )
     }
 
@@ -202,6 +222,11 @@ object PermissionHelper {
 
     fun securitySettingsIntent(): Intent =
         Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    fun notificationListenerSettingsIntent(): Intent =
+        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
@@ -403,6 +428,40 @@ object PermissionHelper {
                 fixLabel = "Set Lock",
                 fixAction = com.unplugguard.app.data.SelfTestFixAction.OPEN_LOCK_SETTINGS
             )
+        }
+
+        val safeWordConfigured = com.unplugguard.app.data.SafeWordMatcher.isConfigured(settings.safeWord)
+        items += when {
+            settings.safeWordEnabled && safeWordConfigured && status.notificationAccessGranted ->
+                com.unplugguard.app.data.SelfTestItem(
+                    id = "safe_word",
+                    title = "Remote Safe-Word Trigger",
+                    detail = "Listening locally on all app notifications (exact match)",
+                    severity = com.unplugguard.app.data.SelfTestSeverity.PASS
+                )
+            settings.safeWordEnabled && safeWordConfigured && !status.notificationAccessGranted ->
+                com.unplugguard.app.data.SelfTestItem(
+                    id = "safe_word",
+                    title = "Remote Safe-Word Trigger",
+                    detail = "Notification Access denied — allow restricted settings in App Info, then enable",
+                    severity = com.unplugguard.app.data.SelfTestSeverity.FAIL,
+                    fixLabel = "Allow",
+                    fixAction = com.unplugguard.app.data.SelfTestFixAction.FIX_NOTIFICATION_ACCESS
+                )
+            settings.safeWordEnabled && !safeWordConfigured ->
+                com.unplugguard.app.data.SelfTestItem(
+                    id = "safe_word",
+                    title = "Remote Safe-Word Trigger",
+                    detail = "Enabled but no safe word saved yet — set one in Settings",
+                    severity = com.unplugguard.app.data.SelfTestSeverity.WARN
+                )
+            else ->
+                com.unplugguard.app.data.SelfTestItem(
+                    id = "safe_word",
+                    title = "Remote Safe-Word Trigger",
+                    detail = "Optional — disabled (turn on in Settings anytime)",
+                    severity = com.unplugguard.app.data.SelfTestSeverity.PASS
+                )
         }
 
         return com.unplugguard.app.data.SelfTestReport(items)

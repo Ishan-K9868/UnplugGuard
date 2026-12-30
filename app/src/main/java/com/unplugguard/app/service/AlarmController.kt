@@ -58,6 +58,9 @@ class AlarmController(private val context: Context) {
     private var torchCameraId: String? = null
     private var isRunning = false
 
+    val isActive: Boolean
+        get() = isRunning
+
     var onAlarmVolumeSaved: ((Int?) -> Unit)? = null
 
     private val alarmAudioAttributes: AudioAttributes = AudioAttributes.Builder()

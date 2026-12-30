@@ -405,6 +405,11 @@ class MainActivity : FragmentActivity() {
                                     this,
                                     PermissionHelper.securitySettingsIntent()
                                 )
+                                SelfTestFixAction.FIX_NOTIFICATION_ACCESS -> PermissionHelper.launchSafely(
+                                    this,
+                                    PermissionHelper.notificationListenerSettingsIntent(),
+                                    PermissionHelper.appDetailsSettingsIntent(this)
+                                )
                             }
                         },
                         onRunLiveBlast = { launchTestAlarmSafely(uiState.guardStatus) }
@@ -414,6 +419,7 @@ class MainActivity : FragmentActivity() {
                 if (showSettings) {
                     SettingsSheet(
                         settings = settings,
+                        notificationAccessGranted = permissionStatus.notificationAccessGranted,
                         appVersionName = AppUpdater.getCurrentVersionName(this),
                         customToneTitle = customToneTitle,
                         onDismiss = { showSettings = false },
@@ -460,6 +466,28 @@ class MainActivity : FragmentActivity() {
                         },
                         onDisarmOnReplugChange = { enabled ->
                             scope.launch { preferences.setDisarmOnReplug(enabled) }
+                        },
+                        onSafeWordEnabledChange = { enabled ->
+                            scope.launch { preferences.setSafeWordEnabled(enabled) }
+                        },
+                        onSaveAndEnableSafeWord = { word ->
+                            scope.launch { preferences.saveAndEnableSafeWord(word) }
+                        },
+                        onSafeWordChange = { word ->
+                            scope.launch { preferences.setSafeWord(word) }
+                        },
+                        onOpenNotificationAccess = {
+                            PermissionHelper.launchSafely(
+                                this,
+                                PermissionHelper.notificationListenerSettingsIntent(),
+                                PermissionHelper.appDetailsSettingsIntent(this)
+                            )
+                        },
+                        onOpenAppInfo = {
+                            PermissionHelper.launchSafely(
+                                this,
+                                PermissionHelper.appDetailsSettingsIntent(this)
+                            )
                         },
                         onThemeModeChange = { mode ->
                             scope.launch { preferences.setThemeMode(mode) }

@@ -207,4 +207,26 @@ class GuardStateMachineTest {
         assertEquals(GuardStatus.ALARMING, expire.next)
         assertEquals(listOf(GuardEffect.StartAlarm), expire.effects)
     }
+
+    @Test
+    fun triggerRemoteAlarm_worksFromIdleArmedGraceAndKeepsAlarming() {
+        val sm = GuardStateMachine()
+        val fromIdle = sm.triggerRemoteAlarm()
+        assertEquals(GuardStatus.ALARMING, fromIdle.next)
+        assertEquals(listOf(GuardEffect.StartAlarm), fromIdle.effects)
+
+        val whileAlarming = sm.triggerRemoteAlarm()
+        assertEquals(GuardStatus.ALARMING, whileAlarming.next)
+        assertTrue(whileAlarming.effects.isEmpty())
+
+        sm.restoreStatus(GuardStatus.ARMED)
+        val fromArmed = sm.triggerRemoteAlarm()
+        assertEquals(GuardStatus.ALARMING, fromArmed.next)
+        assertEquals(listOf(GuardEffect.StartAlarm), fromArmed.effects)
+
+        sm.restoreStatus(GuardStatus.GRACE)
+        val fromGrace = sm.triggerRemoteAlarm()
+        assertEquals(GuardStatus.ALARMING, fromGrace.next)
+        assertEquals(listOf(GuardEffect.CancelGraceTimer, GuardEffect.StartAlarm), fromGrace.effects)
+    }
 }

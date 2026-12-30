@@ -585,6 +585,57 @@ fun HomeScreen(
                 }
             }
 
+            if (settings.safeWordEnabled) {
+                val safeWordReady = com.unplugguard.app.data.SafeWordMatcher.isConfigured(settings.safeWord) &&
+                    permissionStatus.notificationAccessGranted
+                Surface(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(20.dp),
+                    color = if (safeWordReady) poppy.cyanContainer else poppy.graceContainer,
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (safeWordReady) poppy.electricCyan.copy(alpha = 0.6f) else poppy.graceAmber.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (safeWordReady) {
+                                    "Safe-Word Watch ON"
+                                } else {
+                                    "Safe-Word Setup Incomplete"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (safeWordReady) poppy.onCyanContainer else poppy.inkPrimary
+                            )
+                            Text(
+                                text = when {
+                                    settings.safeWord.isBlank() -> "Tap Settings to set your trigger word"
+                                    !permissionStatus.notificationAccessGranted -> "Tap Settings to grant Notification Access"
+                                    else -> "Watching all app notifications (exact match)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (safeWordReady) poppy.onCyanContainer.copy(alpha = 0.85f) else poppy.inkMuted
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Settings",
+                            tint = if (safeWordReady) poppy.onCyanContainer else poppy.graceAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
             // One-tap Pre-Sleep Check Card
             val preSleep = permissionStatus.toPreSleepResult(settings.graceSec)
             Surface(

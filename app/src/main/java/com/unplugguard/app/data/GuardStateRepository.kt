@@ -117,6 +117,19 @@ object GuardStateRepository {
         outcome
     }
 
+    fun triggerRemoteAlarm(): TransitionOutcome = synchronized(lock) {
+        val outcome = stateMachine.triggerRemoteAlarm()
+        _state.update {
+            it.copy(
+                guardStatus = outcome.next,
+                graceRemainingSec = 0,
+                alarmElapsedSec = if (outcome.previous != GuardStatus.ALARMING) 0 else it.alarmElapsedSec,
+                isTestAlarm = false // Always promote to a real alarm requiring authentication.
+            )
+        }
+        outcome
+    }
+
     fun disarm(): TransitionOutcome = synchronized(lock) {
         val outcome = stateMachine.disarm()
         _state.update {

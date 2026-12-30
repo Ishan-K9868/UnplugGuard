@@ -1,6 +1,7 @@
 package com.unplugguard.app.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -88,6 +89,7 @@ class AlarmActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureLockScreenWake()
+        handleRemoteTriggerIntent(intent)
 
         setContent {
             UnplugGuardTheme(themeMode = ThemeMode.DARK, dynamicColor = false) {
@@ -358,8 +360,26 @@ class AlarmActivity : FragmentActivity() {
         finish()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleRemoteTriggerIntent(intent)
+    }
+
+    private fun handleRemoteTriggerIntent(incoming: Intent?) {
+        if (incoming?.getBooleanExtra(EXTRA_REMOTE_TRIGGER, false) == true) {
+            incoming.removeExtra(EXTRA_REMOTE_TRIGGER)
+            sawActiveAlarm = true
+            try {
+                GuardForegroundService.sendAction(this, GuardForegroundService.ACTION_REMOTE_ALARM)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     companion object {
         const val EXTRA_IS_TEST = "extra_is_test"
+        const val EXTRA_REMOTE_TRIGGER = "extra_remote_trigger"
     }
 }
 

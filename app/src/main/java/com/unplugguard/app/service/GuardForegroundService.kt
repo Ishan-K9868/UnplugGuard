@@ -154,6 +154,7 @@ class GuardForegroundService : Service() {
         serviceScope.launch {
             try {
                 currentSettings = preferences.settingsFlow.first()
+                GuardStateRepository.updateMaxProtection(currentSettings.maxProtection)
             } catch (_: Exception) {
             } finally {
                 settingsLoaded = true
@@ -162,6 +163,7 @@ class GuardForegroundService : Service() {
             preferences.settingsFlow.collect { settings ->
                 if (currentSettings != settings) {
                     currentSettings = settings
+                    GuardStateRepository.updateMaxProtection(settings.maxProtection)
                     updateNotificationForState()
                 }
             }
@@ -191,6 +193,23 @@ class GuardForegroundService : Service() {
     private suspend fun handleStartAction(action: String?, startId: Int) {
         when (action) {
             ACTION_ARM -> {
+                try {
+                    currentSettings = preferences.settingsFlow.first()
+                    GuardStateRepository.updateMaxProtection(currentSettings.maxProtection)
+                } catch (_: Exception) {
+                }
+                if (GuardStateRepository.state.value.guardStatus == GuardStatus.IDLE) {
+                    val persistedStatus = try {
+                        lastPersistJob?.join()
+                        preferences.persistedStateFlow.first().status
+                    } catch (_: Exception) {
+                        GuardStatus.IDLE
+                    }
+                    if (persistedStatus == GuardStatus.ALARMING || persistedStatus == GuardStatus.GRACE) {
+                        restorePersistedStateIfNeeded(startId)
+                        return
+                    }
+                }
                 syncStickyBattery()
                 val outcome = GuardStateRepository.arm()
                 if (outcome.next == GuardStatus.ARMED) {
@@ -209,6 +228,11 @@ class GuardForegroundService : Service() {
             }
 
             ACTION_STANDBY -> {
+                try {
+                    currentSettings = preferences.settingsFlow.first()
+                    GuardStateRepository.updateMaxProtection(currentSettings.maxProtection)
+                } catch (_: Exception) {
+                }
                 syncStickyBattery()
                 updateNotificationForState()
                 requestTileRefresh()

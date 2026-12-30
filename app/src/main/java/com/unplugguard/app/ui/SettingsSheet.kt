@@ -13,11 +13,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -44,8 +46,10 @@ import com.unplugguard.app.ui.theme.GuardTheme
 @Composable
 fun SettingsSheet(
     settings: GuardSettings,
+    appVersionName: String,
     customToneTitle: String?,
     onDismiss: () -> Unit,
+    onMaxProtectionChange: (Boolean) -> Unit,
     onGraceChange: (Int) -> Unit,
     onStrobeChange: (Boolean) -> Unit,
     onVibrateChange: (Boolean) -> Unit,
@@ -57,10 +61,13 @@ fun SettingsSheet(
     onSelectSystemDefaultTone: () -> Unit,
     onSelectBuiltInSiren: () -> Unit,
     onPickCustomTone: () -> Unit,
-    onOpenBatteryDialog: () -> Unit
+    onOpenBatteryDialog: () -> Unit,
+    onRunFullSelfTest: () -> Unit,
+    onCheckForUpdate: () -> Unit
 ) {
     val poppy = GuardTheme.poppy
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val lockedByMax = settings.maxProtection
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -89,10 +96,24 @@ fun SettingsSheet(
                 )
             }
 
+            // Max Protection Mode Card
+            SettingsGroupCard(eyebrow = if (lockedByMax) "MAX PROTECTION · LOCKED ON" else "MAXIMUM SECURITY") {
+                ToggleRow(
+                    title = "Max Protection Mode",
+                    subtitle = "Locks 0s grace, auto re-arm on plug-in & screen-off, strobe + vibrate ON, no replug cancel, and requires warning + fingerprint/PIN to disarm.",
+                    checked = settings.maxProtection,
+                    onCheckedChange = onMaxProtectionChange
+                )
+            }
+
             // Grace Period Card
-            SettingsGroupCard(eyebrow = "TRIGGER DELAY") {
+            SettingsGroupCard(eyebrow = if (lockedByMax) "TRIGGER DELAY · LOCKED AT 0s" else "TRIGGER DELAY") {
                 Text(
-                    text = "Pick 0s for train sleep so the siren blasts the moment your cable is pulled.",
+                    text = if (lockedByMax) {
+                        "Locked to 0s Instant by Max Protection."
+                    } else {
+                        "Pick 0s for train sleep so the siren blasts the moment your cable is pulled."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = poppy.inkMuted
                 )
@@ -105,6 +126,7 @@ fun SettingsSheet(
                         val selected = settings.graceSec == sec
                         FilterChip(
                             selected = selected,
+                            enabled = !lockedByMax,
                             onClick = { onGraceChange(sec) },
                             shape = RoundedCornerShape(14.dp),
                             colors = FilterChipDefaults.filterChipColors(
@@ -163,7 +185,7 @@ fun SettingsSheet(
             }
 
             // Tone Picker Card
-            SettingsGroupCard(eyebrow = "SIREN SOUND") {
+            SettingsGroupCard(eyebrow = if (lockedByMax) "SIREN SOUND · LOCKED BY MAX PROTECTION" else "SIREN SOUND") {
                 val isDefault = settings.toneUri.isBlank()
                 val isBuiltIn = settings.toneUri == GuardPreferences.TONE_BUILTIN_SIREN
                 Row(
@@ -172,6 +194,7 @@ fun SettingsSheet(
                 ) {
                     FilterChip(
                         selected = isDefault,
+                        enabled = !lockedByMax,
                         onClick = onSelectSystemDefaultTone,
                         shape = RoundedCornerShape(14.dp),
                         colors = FilterChipDefaults.filterChipColors(
@@ -182,6 +205,7 @@ fun SettingsSheet(
                     )
                     FilterChip(
                         selected = isBuiltIn,
+                        enabled = !lockedByMax,
                         onClick = onSelectBuiltInSiren,
                         shape = RoundedCornerShape(14.dp),
                         colors = FilterChipDefaults.filterChipColors(
@@ -193,6 +217,7 @@ fun SettingsSheet(
                 }
                 OutlinedButton(
                     onClick = onPickCustomTone,
+                    enabled = !lockedByMax,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -211,35 +236,46 @@ fun SettingsSheet(
             }
 
             // Hardware & Trigger Toggles Card
-            SettingsGroupCard(eyebrow = "ALARM HARDWARE & RULES") {
+            SettingsGroupCard(
+                eyebrow = if (lockedByMax) {
+                    "ALARM HARDWARE & RULES · LOCKED BY MAX PROTECTION"
+                } else {
+                    "ALARM HARDWARE & RULES"
+                }
+            ) {
                 ToggleRow(
                     title = "Flashlight Strobe",
                     subtitle = "Pulse rear camera flash rapidly while alarming",
                     checked = settings.strobe,
+                    enabled = !lockedByMax,
                     onCheckedChange = onStrobeChange
                 )
                 ToggleRow(
                     title = "Vibration",
                     subtitle = "Strong repeating waveform pattern during alarm",
                     checked = settings.vibrate,
+                    enabled = !lockedByMax,
                     onCheckedChange = onVibrateChange
                 )
                 ToggleRow(
                     title = "Auto-Arm on Screen Off",
                     subtitle = "Arms when screen locks while plugged in (keeps quiet standby running)",
                     checked = settings.autoArmOnScreenOff,
+                    enabled = !lockedByMax,
                     onCheckedChange = onAutoArmChange
                 )
                 ToggleRow(
                     title = "Re-arm on Plug-In",
                     subtitle = "Auto-arms each time you plug in (great for multi-day train trips; keeps quiet standby running)",
                     checked = settings.rearmOnPlugIn,
+                    enabled = !lockedByMax,
                     onCheckedChange = onRearmOnPlugInChange
                 )
                 ToggleRow(
                     title = "Cancel Countdown on Replug (Grace Only)",
                     subtitle = "If plugged back in before the siren blasts, cancels the countdown and stays armed. Keep OFF for train sleep.",
                     checked = settings.disarmOnReplug,
+                    enabled = !lockedByMax,
                     onCheckedChange = onDisarmOnReplugChange
                 )
             }
@@ -260,6 +296,47 @@ fun SettingsSheet(
                     modifier = Modifier.padding(end = 8.dp)
                 )
                 Text("Battery & Samsung Sleep Setup", fontWeight = FontWeight.Bold)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onRunFullSelfTest()
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.FactCheck,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                    Text("Test All", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onCheckForUpdate()
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .height(50.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                    Text("Update (v$appVersionName)", fontWeight = FontWeight.Bold)
+                }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -298,6 +375,7 @@ private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val poppy = GuardTheme.poppy
@@ -314,7 +392,7 @@ private fun ToggleRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = poppy.inkPrimary
+                color = if (enabled) poppy.inkPrimary else poppy.inkMuted
             )
             Text(
                 text = subtitle,
@@ -324,6 +402,7 @@ private fun ToggleRow(
         }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange
         )
     }

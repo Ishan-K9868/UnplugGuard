@@ -28,6 +28,9 @@ class BootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         UnplugGuardApp.appScope.launch {
             try {
+                if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    com.unplugguard.app.data.AppUpdater.cleanupDownloadedApk(appContext)
+                }
                 val preferences = GuardPreferences(appContext)
                 val settings = preferences.settingsFlow.first()
                 val persisted = preferences.persistedStateFlow.first()

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bedtime
@@ -52,16 +53,18 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
@@ -100,6 +103,9 @@ fun HomeScreen(
     onTestAlarm: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPreSleepCheck: () -> Unit,
+    onRunFullSelfTest: () -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onToggleMaxProtection: (Boolean) -> Unit,
     onClearLastEvent: () -> Unit,
     onToggleDarkMode: () -> Unit,
     onFixNotifications: () -> Unit,
@@ -201,6 +207,22 @@ fun HomeScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        onClick = onCheckForUpdate,
+                        shape = RoundedCornerShape(16.dp),
+                        color = poppy.cardElevated,
+                        border = BorderStroke(1.5.dp, poppy.cardStroke),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = "Check for update",
+                                tint = poppy.electricCyan,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
                     Surface(
                         onClick = onToggleDarkMode,
                         shape = RoundedCornerShape(16.dp),
@@ -479,25 +501,87 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.WifiOff,
+                                imageVector = Icons.Rounded.VerifiedUser,
                                 contentDescription = null,
                                 tint = poppy.violetPop,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "OFFLINE",
+                                text = "PRIVATE",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = poppy.violetPop
                             )
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Zero internet",
+                            text = "No ads · manual update",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = poppy.inkPrimary
                         )
                     }
+                }
+            }
+
+            // Max Protection Mode Card (locks 0s grace, auto re-arm, no replug cancel, auth+warning to disarm)
+            Surface(
+                onClick = { onToggleMaxProtection(!settings.maxProtection) },
+                shape = RoundedCornerShape(24.dp),
+                color = if (settings.maxProtection) poppy.armedContainer else poppy.cardElevated,
+                border = BorderStroke(
+                    width = if (settings.maxProtection) 2.dp else 1.5.dp,
+                    color = if (settings.maxProtection) poppy.armedMint else poppy.cardStroke
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (settings.maxProtection) poppy.armedMint else poppy.violetContainer,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = if (settings.maxProtection) poppy.onArmed else poppy.violetPop,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column {
+                            Text(
+                                text = if (settings.maxProtection) "Max Protection ON" else "Max Protection",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = poppy.inkPrimary
+                            )
+                            Text(
+                                text = if (settings.maxProtection) {
+                                    "0s · auto re-arm · auth + warning to disarm"
+                                } else {
+                                    "One tap for airtight auto re-arm & auth lock"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = poppy.inkMuted
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = settings.maxProtection,
+                        onCheckedChange = null
+                    )
                 }
             }
 
@@ -619,7 +703,7 @@ fun HomeScreen(
                 }
             }
 
-            // Chunky Playful Test Alarm Button
+            // Dual action row: Test Everything (full diagnostic + live blast) & quick Test Siren (3s)
             val testInteraction = remember { MutableInteractionSource() }
             val testPressed by testInteraction.collectIsPressedAsState()
             val testScale by animateFloatAsState(
@@ -628,50 +712,86 @@ fun HomeScreen(
                 label = "testScale"
             )
 
-            Surface(
-                onClick = onTestAlarm,
-                enabled = uiState.guardStatus == GuardStatus.IDLE,
-                interactionSource = testInteraction,
-                shape = RoundedCornerShape(24.dp),
-                color = poppy.cardElevated,
-                border = BorderStroke(
-                    2.dp,
-                    if (uiState.guardStatus == GuardStatus.IDLE) {
-                        poppy.alarmCoral.copy(alpha = 0.7f)
-                    } else {
-                        poppy.cardStroke
-                    }
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .scale(testScale)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
+                Surface(
+                    onClick = onRunFullSelfTest,
+                    shape = RoundedCornerShape(22.dp),
+                    color = poppy.violetPop,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .weight(1.1f)
+                        .height(58.dp)
                 ) {
-                    val testColor = if (uiState.guardStatus == GuardStatus.IDLE) poppy.alarmCoral else poppy.inkMuted
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = testColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = if (uiState.guardStatus == GuardStatus.IDLE) {
-                            "Test Siren (3s blast)"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.FactCheck,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Test Everything",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onTestAlarm,
+                    enabled = uiState.guardStatus == GuardStatus.IDLE,
+                    interactionSource = testInteraction,
+                    shape = RoundedCornerShape(22.dp),
+                    color = poppy.cardElevated,
+                    border = BorderStroke(
+                        2.dp,
+                        if (uiState.guardStatus == GuardStatus.IDLE) {
+                            poppy.alarmCoral.copy(alpha = 0.7f)
                         } else {
-                            "Disarm first to test siren"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = testColor
-                    )
+                            poppy.cardStroke
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(58.dp)
+                        .scale(testScale)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        val testColor = if (uiState.guardStatus == GuardStatus.IDLE) poppy.alarmCoral else poppy.inkMuted
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = testColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (uiState.guardStatus == GuardStatus.IDLE) {
+                                "Test Siren (3s)"
+                            } else {
+                                "Disarm first"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = testColor
+                        )
+                    }
                 }
             }
         }

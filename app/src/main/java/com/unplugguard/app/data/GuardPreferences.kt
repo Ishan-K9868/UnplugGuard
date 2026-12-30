@@ -32,8 +32,26 @@ data class GuardSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
     val rearmOnPlugIn: Boolean = false,
+    val maxProtection: Boolean = false,
     val lastEvent: LastGuardEvent? = null
-)
+) {
+    /**
+     * When Max Protection is ON, enforce the strictest anti-theft rules regardless of
+     * any individual persisted flag.
+     */
+    fun effective(): GuardSettings = if (maxProtection) {
+        copy(
+            graceSec = 0,
+            strobe = true,
+            vibrate = true,
+            autoArmOnScreenOff = true,
+            rearmOnPlugIn = true,
+            disarmOnReplug = false
+        )
+    } else {
+        this
+    }
+}
 
 data class PersistedGuardState(
     val status: GuardStatus = GuardStatus.IDLE,
@@ -54,6 +72,7 @@ class GuardPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         val REARM_ON_PLUG_IN = booleanPreferencesKey("rearm_on_plug_in")
+        val MAX_PROTECTION = booleanPreferencesKey("max_protection")
         val LAST_EVENT_TS = longPreferencesKey("last_event_ts")
         val LAST_EVENT_OUTCOME = stringPreferencesKey("last_event_outcome")
         val LAST_EVENT_DURATION_SEC = intPreferencesKey("last_event_duration_sec")
@@ -100,33 +119,46 @@ class GuardPreferences(private val context: Context) {
             themeMode = parsedTheme,
             useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
             rearmOnPlugIn = prefs[Keys.REARM_ON_PLUG_IN] ?: false,
+            maxProtection = prefs[Keys.MAX_PROTECTION] ?: false,
             lastEvent = lastEvent
-        )
+        ).effective()
     }
 
     suspend fun setGraceSec(seconds: Int) {
         val clamped = if (seconds in ALLOWED_GRACE_OPTIONS) seconds else 3
-        context.guardDataStore.edit { it[Keys.GRACE_SEC] = clamped }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.GRACE_SEC] = clamped
+        }
     }
 
     suspend fun setStrobe(enabled: Boolean) {
-        context.guardDataStore.edit { it[Keys.STROBE] = enabled }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.STROBE] = enabled
+        }
     }
 
     suspend fun setVibrate(enabled: Boolean) {
-        context.guardDataStore.edit { it[Keys.VIBRATE] = enabled }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.VIBRATE] = enabled
+        }
     }
 
     suspend fun setAutoArmOnScreenOff(enabled: Boolean) {
-        context.guardDataStore.edit { it[Keys.AUTO_ARM_ON_SCREEN_OFF] = enabled }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.AUTO_ARM_ON_SCREEN_OFF] = enabled
+        }
     }
 
     suspend fun setDisarmOnReplug(enabled: Boolean) {
-        context.guardDataStore.edit { it[Keys.DISARM_ON_REPLUG] = enabled }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.DISARM_ON_REPLUG] = enabled
+        }
     }
 
     suspend fun setToneUri(uri: String) {
-        context.guardDataStore.edit { it[Keys.TONE_URI] = uri }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.TONE_URI] = uri
+        }
     }
 
     suspend fun setBatteryPopupDismissed(dismissed: Boolean) {
@@ -142,7 +174,23 @@ class GuardPreferences(private val context: Context) {
     }
 
     suspend fun setRearmOnPlugIn(enabled: Boolean) {
-        context.guardDataStore.edit { it[Keys.REARM_ON_PLUG_IN] = enabled }
+        context.guardDataStore.edit {
+            if (it[Keys.MAX_PROTECTION] != true) it[Keys.REARM_ON_PLUG_IN] = enabled
+        }
+    }
+
+    suspend fun setMaxProtection(enabled: Boolean) {
+        context.guardDataStore.edit { prefs ->
+            prefs[Keys.MAX_PROTECTION] = enabled
+            if (enabled) {
+                prefs[Keys.GRACE_SEC] = 0
+                prefs[Keys.STROBE] = true
+                prefs[Keys.VIBRATE] = true
+                prefs[Keys.AUTO_ARM_ON_SCREEN_OFF] = true
+                prefs[Keys.REARM_ON_PLUG_IN] = true
+                prefs[Keys.DISARM_ON_REPLUG] = false
+            }
+        }
     }
 
     suspend fun saveActiveGuardState(status: GuardStatus, unplugTimestampMs: Long? = null) {

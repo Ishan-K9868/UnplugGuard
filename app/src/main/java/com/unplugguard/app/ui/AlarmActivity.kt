@@ -1,7 +1,6 @@
 package com.unplugguard.app.ui
 
 import android.app.Activity
-import android.app.KeyguardManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -9,8 +8,6 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -81,6 +78,10 @@ class AlarmActivity : FragmentActivity() {
         if (result.resultCode == Activity.RESULT_OK) {
             disarmAlarmAndClose()
         }
+    }
+
+    private val deviceAuthHelper by lazy {
+        DeviceAuthHelper(this, credentialFallbackLauncher)
     }
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -341,119 +342,12 @@ class AlarmActivity : FragmentActivity() {
 
     private fun requestBiometricDisarm() {
         authErrorMessage = null
-        val keyguardManager = getSystemService(KeyguardManager::class.java)
-        if (keyguardManager?.isDeviceSecure == false) {
-            disarmAlarmAndClose()
-            return
-        }
-
-        val biometricManager = BiometricManager.from(this)
-        val canUseBiometricPrompt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            biometricManager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            biometricManager.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
-        }
-
-        if (!canUseBiometricPrompt) {
-            launchDeviceCredentialFallback(keyguardManager)
-            return
-        }
-
-        val executor = ContextCompat.getMainExecutor(this)
-        val callback = object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                disarmAlarmAndClose()
-            }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                when (errorCode) {
-                    BiometricPrompt.ERROR_USER_CANCELED,
-                    BiometricPrompt.ERROR_NEGATIVE_BUTTON,
-                    BiometricPrompt.ERROR_CANCELED -> Unit
-
-                    BiometricPrompt.ERROR_LOCKOUT,
-                    BiometricPrompt.ERROR_LOCKOUT_PERMANENT,
-                    BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
-                    BiometricPrompt.ERROR_NO_BIOMETRICS,
-                    BiometricPrompt.ERROR_HW_NOT_PRESENT,
-                    BiometricPrompt.ERROR_HW_UNAVAILABLE,
-                    BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> {
-                        if (keyguardManager?.isDeviceSecure == false) {
-                            disarmAlarmAndClose()
-                        } else {
-                            launchDeviceCredentialFallback(keyguardManager)
-                        }
-                    }
-
-                    else -> authErrorMessage = errString.toString()
-                }
-            }
-
-            override fun onAuthenticationFailed() {
-                authErrorMessage = "Not recognized. Try again."
-            }
-        }
-
-        val prompt = BiometricPrompt(this, executor, callback)
-
-        val promptInfo = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Disarm UnplugGuard")
-                    .setSubtitle("Verify your identity to stop the alarm")
-                    .setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                    )
-                    .build()
-            } else {
-                @Suppress("DEPRECATION")
-                BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Disarm UnplugGuard")
-                    .setSubtitle("Verify your identity to stop the alarm")
-                    .setDeviceCredentialAllowed(true)
-                    .build()
-            }
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-
-        if (promptInfo != null) {
-            try {
-                prompt.authenticate(promptInfo)
-                return
-            } catch (_: Exception) {
-            }
-        }
-
-        launchDeviceCredentialFallback(keyguardManager)
-    }
-
-    private fun launchDeviceCredentialFallback(keyguardManager: KeyguardManager?) {
-        if (keyguardManager?.isDeviceSecure == false) {
-            disarmAlarmAndClose()
-            return
-        }
-        @Suppress("DEPRECATION")
-        val confirmIntent = try {
-            keyguardManager?.createConfirmDeviceCredentialIntent(
-                "Disarm UnplugGuard",
-                "Verify your identity to stop the alarm"
-            )
-        } catch (_: Exception) {
-            null
-        }
-        if (confirmIntent != null) {
-            try {
-                credentialFallbackLauncher.launch(confirmIntent)
-                return
-            } catch (_: Exception) {
-            }
-        }
-        authErrorMessage = "Verification prompt unavailable. Unlock your device and tap again."
+        deviceAuthHelper.requestAuth(
+            title = "Disarm UnplugGuard",
+            subtitle = "Verify your identity to stop the alarm",
+            onSuccess = { disarmAlarmAndClose() },
+            onError = { message -> authErrorMessage = message }
+        )
     }
 
     private fun disarmAlarmAndClose() {

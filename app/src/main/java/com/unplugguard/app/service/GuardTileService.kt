@@ -15,6 +15,7 @@ import com.unplugguard.app.data.GuardStateRepository
 import com.unplugguard.app.data.GuardStatus
 import com.unplugguard.app.ui.AlarmActivity
 import com.unplugguard.app.ui.MainActivity
+import kotlinx.coroutines.flow.first
 
 class GuardTileService : TileService() {
 
@@ -38,8 +39,15 @@ class GuardTileService : TileService() {
             }
 
             GuardStatus.ARMED, GuardStatus.GRACE -> {
-                // Require unlock if locked so nobody can disarm from the lock-screen Quick Panel.
-                if (isLocked) {
+                val maxProtectionActive = state.maxProtectionEnabled || readMaxProtectionFailClosed()
+                if (maxProtectionActive) {
+                    val intent = Intent(this, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(MainActivity.EXTRA_REQUEST_DISARM, true)
+                    }
+                    launchActivityFromTile(intent, requestCode = 12)
+                } else if (isLocked) {
+                    // Require unlock if locked so nobody can disarm from the lock-screen Quick Panel.
                     unlockAndRun {
                         if (sendServiceActionSafely(GuardForegroundService.ACTION_DISARM)) {
                             refreshTile(overrideStatus = GuardStatus.IDLE)
@@ -109,6 +117,19 @@ class GuardTileService : TileService() {
 
         val plugged = sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         return BatteryStateHelper.isPluggedIn(plugged)
+    }
+
+    private fun readMaxProtectionFailClosed(): Boolean = try {
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withTimeout(300L) {
+                com.unplugguard.app.data.GuardPreferences(applicationContext)
+                    .settingsFlow
+                    .first()
+                    .maxProtection
+            }
+        }
+    } catch (_: Exception) {
+        true // Fail closed: route through MainActivity warning+auth if prefs cannot be read.
     }
 
     private fun refreshTile(overrideStatus: GuardStatus? = null) {

@@ -11,7 +11,8 @@ data class GuardUiState(
     val guardStatus: GuardStatus = GuardStatus.IDLE,
     val graceRemainingSec: Int = 0,
     val alarmElapsedSec: Int = 0,
-    val isTestAlarm: Boolean = false
+    val isTestAlarm: Boolean = false,
+    val maxProtectionEnabled: Boolean = false
 )
 
 object GuardStateRepository {
@@ -24,6 +25,10 @@ object GuardStateRepository {
 
     fun updateBattery(isCharging: Boolean, batteryPct: Int) {
         _state.update { it.copy(isCharging = isCharging, batteryPct = batteryPct.coerceIn(0, 100)) }
+    }
+
+    fun updateMaxProtection(enabled: Boolean) {
+        _state.update { it.copy(maxProtectionEnabled = enabled) }
     }
 
     fun arm(): TransitionOutcome = synchronized(lock) {

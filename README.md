@@ -2,18 +2,19 @@
 
 100% offline Android anti-theft charger-unplug alarm built with Kotlin, Jetpack Compose, and **Material 3 Expressive**.
 
-## Download APK (v1.1.0 — 2.0 MB R8 Shrunk!)
+## Download APK (v1.2.0 — 1.9 MB R8 Shrunk!)
 
-[![Download UnplugGuard v1.1.0 APK](https://img.shields.io/badge/Download-v1.1.0%20APK%20(2.0%20MB)-00C258?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.1.0-release.apk)
+[![Download UnplugGuard v1.2.0 APK](https://img.shields.io/badge/Download-v1.2.0%20APK%20(1.9%20MB)-00C258?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.2.0-release.apk)
 
-- **Recommended (R8 Shrunk Release, 2.0 MB):** [UnplugGuard-v1.1.0-release.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.1.0-release.apk)
-  - **SHA-256:** `84bb38e0d570365919a221e327bc434fc889c37026aca953d397c78f22de7481`
+- **Recommended (R8 Shrunk Release, 1.91 MB):** [UnplugGuard-v1.2.0-release.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.2.0-release.apk)
+  - **SHA-256:** `66c5c0134156fbedca775e3e66e2f0b4d1c80688f11455a0341e5730487ee657`
 - **Debug Build (20 MB):** [UnplugGuard-debug.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-debug.apk)
-  - **SHA-256:** `284499ede69dbca5a6c96f7d4e82aff3dbccc1108dfe5c64cb67c1ea5cf3e375`
+  - **SHA-256:** `81dc0d0457bd2b7392a985d6e80800bde2f295331f3f4a516b6e106c83aafa3d`
+- **What Changed:** See [CHANGELOG.md](CHANGELOG.md) for the full `v1.2.0` hardening list, commit SHAs, adversarial audit fixes, and real-phone verification checklist.
 - **GitHub Releases Page:** [Latest Release](https://github.com/Ishan-K9868/UnplugGuard/releases/latest)
 
 ### Quick Install Steps
-1. Download **[UnplugGuard-v1.1.0-release.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.1.0-release.apk)** on your Android phone and tap it to install.
+1. Download **[UnplugGuard-v1.2.0-release.apk](https://github.com/Ishan-K9868/UnplugGuard/raw/main/releases/UnplugGuard-v1.2.0-release.apk)** on your Android phone and tap it to install (updates cleanly over `v1.1.0` with the same signing key).
 2. Allow **Install unknown apps** for your browser / Files app if prompted (tap **More details → Install anyway** if Play Protect shows an unrecognized developer notice—normal for self-built APKs).
    - *Samsung One UI:* If **Auto Blocker** (*Settings → Security and privacy → Auto Blocker*) blocks sideloading, turn it off just for the install and turn it back on afterward.
 3. On first launch, complete the **Setup Checklist** and accept the **Battery Optimization** popup (**Unrestricted**). On Samsung phones, also add UnplugGuard to *Device care → Battery → Background usage limits → Never auto sleeping apps*.

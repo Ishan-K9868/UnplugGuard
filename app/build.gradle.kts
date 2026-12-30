@@ -28,6 +28,11 @@ android {
         releaseKeyPassword != null &&
         file(releaseKeystorePath).exists()
 
+    val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING") == "true"
+    if (requireReleaseSigning && !hasReleaseSigning) {
+        throw GradleException("REQUIRE_RELEASE_SIGNING=true but release keystore env vars or file are missing.")
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {

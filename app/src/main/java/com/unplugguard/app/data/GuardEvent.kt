@@ -17,7 +17,7 @@ data class LastGuardEvent(
     fun formatSummary(timeLabel: String): String = when (outcome) {
         GuardEventOutcome.ALARM_DISARMED -> "Last unplug: $timeLabel • disarmed in ${durationSec}s"
         GuardEventOutcome.GRACE_CANCELLED -> "Last unplug: $timeLabel • cancelled in ${durationSec}s"
-        GuardEventOutcome.REPLUG_DISARMED -> "Last unplug: $timeLabel • replugged (${durationSec}s)"
+        GuardEventOutcome.REPLUG_DISARMED -> "Last unplug: $timeLabel • replugged (${durationSec}s) • stayed armed"
     }
 
     fun formatLocalTime(): String =

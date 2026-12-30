@@ -61,7 +61,7 @@ class GuardStateMachine(initialStatus: GuardStatus = GuardStatus.IDLE) {
         // Never allow replugging to silence an already-active ALARMING state;
         // biometric/credential disarm is always required once the siren fires.
         if (prev == GuardStatus.GRACE && disarmOnReplug) {
-            currentStatus = GuardStatus.IDLE
+            currentStatus = GuardStatus.ARMED
             return TransitionOutcome(prev, currentStatus, listOf(GuardEffect.CancelGraceTimer))
         }
         if (prev == GuardStatus.IDLE && rearmOnPlugIn) {

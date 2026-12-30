@@ -237,8 +237,8 @@ fun SettingsSheet(
                     onCheckedChange = onRearmOnPlugInChange
                 )
                 ToggleRow(
-                    title = "Disarm on Replug (Grace Only)",
-                    subtitle = "Cancels countdown if plugged back in. Keep OFF for train sleep.",
+                    title = "Cancel Countdown on Replug (Grace Only)",
+                    subtitle = "If plugged back in before the siren blasts, cancels the countdown and stays armed. Keep OFF for train sleep.",
                     checked = settings.disarmOnReplug,
                     onCheckedChange = onDisarmOnReplugChange
                 )

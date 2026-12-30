@@ -104,7 +104,7 @@ class GuardForegroundService : Service() {
                     disarmOnReplug = currentSettings.disarmOnReplug,
                     rearmOnPlugIn = currentSettings.rearmOnPlugIn
                 )
-                if (outcome.previous == GuardStatus.GRACE && outcome.next == GuardStatus.IDLE) {
+                if (outcome.previous == GuardStatus.GRACE && outcome.next == GuardStatus.ARMED) {
                     recordLastEventIfPending(GuardEventOutcome.REPLUG_DISARMED)
                 }
                 if (outcome.previous != outcome.next) {

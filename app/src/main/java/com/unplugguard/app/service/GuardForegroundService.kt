@@ -14,6 +14,7 @@ import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.service.quicksettings.TileService
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -53,6 +54,7 @@ class GuardForegroundService : Service() {
     private lateinit var preferences: GuardPreferences
     private lateinit var alarmController: AlarmController
     private lateinit var notificationManager: NotificationManager
+    private var graceWakeLock: PowerManager.WakeLock? = null
 
     @Volatile
     private var currentSettings = GuardSettings()
@@ -409,6 +411,7 @@ class GuardForegroundService : Service() {
                 GuardEffect.CancelGraceTimer -> {
                     graceJob?.cancel()
                     graceJob = null
+                    releaseGraceWakeLock()
                 }
                 GuardEffect.StartAlarm -> triggerAlarm(isTest = false)
                 GuardEffect.StopAlarm -> {
@@ -422,6 +425,7 @@ class GuardForegroundService : Service() {
 
     private fun startGraceCountdown(graceSec: Int) {
         graceJob?.cancel()
+        acquireGraceWakeLock(graceSec)
         alarmController.playGracePulse()
         graceJob = serviceScope.launch {
             var remaining = graceSec
@@ -469,7 +473,9 @@ class GuardForegroundService : Service() {
         graceJob = null
 
         promoteToForeground(includeMediaPlayback = true)
+        // Acquire alarm wake lock inside start() BEFORE releasing graceWakeLock so there is zero gap.
         alarmController.start(currentSettings, initialSavedVolume)
+        releaseGraceWakeLock()
         showAlarmFullScreenNotification(isTest)
         startElapsedCounter()
         requestTileRefresh()
@@ -550,10 +556,37 @@ class GuardForegroundService : Service() {
     private fun cancelTimers() {
         graceJob?.cancel()
         graceJob = null
+        releaseGraceWakeLock()
         elapsedJob?.cancel()
         elapsedJob = null
         testAutoStopJob?.cancel()
         testAutoStopJob = null
+    }
+
+    private fun acquireGraceWakeLock(graceSec: Int) {
+        try {
+            if (graceWakeLock == null) {
+                val powerManager = getSystemService(PowerManager::class.java)
+                graceWakeLock = powerManager?.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "UnplugGuard:GraceWakeLock"
+                )?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            val timeoutMs = ((graceSec.coerceAtLeast(1) + 5) * 1000L)
+            graceWakeLock?.acquire(timeoutMs)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseGraceWakeLock() {
+        try {
+            if (graceWakeLock?.isHeld == true) {
+                graceWakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun updateNotificationForState() {

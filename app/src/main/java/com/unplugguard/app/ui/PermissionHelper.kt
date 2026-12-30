@@ -12,13 +12,14 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.unplugguard.app.data.DndAlarmStatus
 import com.unplugguard.app.data.PreSleepCheckResult
 
 data class PermissionStatus(
     val notificationsGranted: Boolean,
     val fullScreenIntentGranted: Boolean,
     val batteryUnrestricted: Boolean,
-    val dndAllowsAlarms: Boolean = true,
+    val dndAlarmStatus: DndAlarmStatus = DndAlarmStatus.UNKNOWN,
     val alarmStreamReady: Boolean = true,
     val alarmVolume: Int = 0,
     val alarmMaxVolume: Int = 0
@@ -31,7 +32,7 @@ data class PermissionStatus(
         batteryUnrestricted = batteryUnrestricted,
         fullScreenIntentGranted = fullScreenIntentGranted,
         notificationsGranted = notificationsGranted,
-        dndAllowsAlarms = dndAllowsAlarms,
+        dndAlarmStatus = dndAlarmStatus,
         alarmStreamReady = alarmStreamReady
     )
 }
@@ -61,24 +62,29 @@ object PermissionHelper {
         val batteryOk = context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
 
-        val dndAllowsAlarms = try {
+        val dndAlarmStatus = try {
             val filter = notificationManager?.currentInterruptionFilter
-                ?: NotificationManager.INTERRUPTION_FILTER_ALL
-            val priorityCategories = notificationManager?.notificationPolicy?.priorityCategories ?: 0
-            if (filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
-                true
+                ?: NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+            val priorityCategories = if (filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                try {
+                    notificationManager?.notificationPolicy?.priorityCategories
+                } catch (_: SecurityException) {
+                    null
+                }
             } else {
-                PreSleepCheckResult.evaluateDndAllowsAlarms(
-                    interruptionFilter = filter,
-                    priorityCategories = priorityCategories,
-                    filterAll = NotificationManager.INTERRUPTION_FILTER_ALL,
-                    filterAlarms = NotificationManager.INTERRUPTION_FILTER_ALARMS,
-                    filterPriority = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
-                    priorityCategoryAlarmsFlag = NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
-                )
+                0
             }
+            PreSleepCheckResult.evaluateDndAlarmStatus(
+                interruptionFilter = filter,
+                priorityCategories = priorityCategories,
+                filterAll = NotificationManager.INTERRUPTION_FILTER_ALL,
+                filterAlarms = NotificationManager.INTERRUPTION_FILTER_ALARMS,
+                filterPriority = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                filterUnknown = NotificationManager.INTERRUPTION_FILTER_UNKNOWN,
+                priorityCategoryAlarmsFlag = NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS
+            )
         } catch (_: Exception) {
-            true
+            DndAlarmStatus.UNKNOWN
         }
 
         val audioManager = context.getSystemService(AudioManager::class.java)
@@ -103,7 +109,7 @@ object PermissionHelper {
             notificationsGranted = notificationsOk,
             fullScreenIntentGranted = fullScreenOk,
             batteryUnrestricted = batteryOk,
-            dndAllowsAlarms = dndAllowsAlarms,
+            dndAlarmStatus = dndAlarmStatus,
             alarmStreamReady = alarmReady,
             alarmVolume = alarmVol,
             alarmMaxVolume = alarmMax

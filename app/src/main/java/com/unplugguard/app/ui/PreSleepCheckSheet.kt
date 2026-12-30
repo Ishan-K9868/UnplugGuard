@@ -172,13 +172,17 @@ fun PreSleepCheckSheet(
                         actionLabel = "Allow",
                         onClick = onFixNotifications
                     )
+                    val dndSubtitle = when (result.dndAlarmStatus) {
+                        com.unplugguard.app.data.DndAlarmStatus.ALLOWED ->
+                            "Siren uses Alarm stream to ring over Silent, Vibrate & DND (note: per-mode Sleep overrides may differ)."
+                        com.unplugguard.app.data.DndAlarmStatus.BLOCKED ->
+                            "Total Silence or DND blocks alarms — allow Alarms in DND settings."
+                        com.unplugguard.app.data.DndAlarmStatus.UNKNOWN ->
+                            "Couldn't read DND policy automatically — open DND settings and confirm Alarms are allowed."
+                    }
                     CheckItemRow(
                         title = "DND Allows Alarms",
-                        subtitle = if (result.dndAllowsAlarms) {
-                            "Alarms cut through Do Not Disturb"
-                        } else {
-                            "DND may silence alarms — allow Alarms in DND"
-                        },
+                        subtitle = dndSubtitle,
                         ok = result.dndAllowsAlarms,
                         actionLabel = "Open",
                         onClick = onFixDnd

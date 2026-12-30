@@ -24,14 +24,23 @@ data class LastGuardEvent(
         DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(timestampMs))
 }
 
+enum class DndAlarmStatus {
+    ALLOWED,
+    BLOCKED,
+    UNKNOWN
+}
+
 data class PreSleepCheckResult(
     val graceIsInstant: Boolean,
     val batteryUnrestricted: Boolean,
     val fullScreenIntentGranted: Boolean,
     val notificationsGranted: Boolean,
-    val dndAllowsAlarms: Boolean,
+    val dndAlarmStatus: DndAlarmStatus,
     val alarmStreamReady: Boolean
 ) {
+    val dndAllowsAlarms: Boolean
+        get() = dndAlarmStatus == DndAlarmStatus.ALLOWED
+
     val readyCount: Int
         get() = listOf(
             graceIsInstant,
@@ -48,17 +57,25 @@ data class PreSleepCheckResult(
         get() = readyCount == totalCount
 
     companion object {
-        fun evaluateDndAllowsAlarms(
+        fun evaluateDndAlarmStatus(
             interruptionFilter: Int,
-            priorityCategories: Int,
+            priorityCategories: Int?,
             filterAll: Int,
             filterAlarms: Int,
             filterPriority: Int,
+            filterUnknown: Int,
             priorityCategoryAlarmsFlag: Int
-        ): Boolean = when (interruptionFilter) {
-            filterAll, filterAlarms -> true
-            filterPriority -> (priorityCategories and priorityCategoryAlarmsFlag) != 0
-            else -> false
+        ): DndAlarmStatus = when (interruptionFilter) {
+            filterAll, filterAlarms -> DndAlarmStatus.ALLOWED
+            filterPriority -> if (priorityCategories == null) {
+                DndAlarmStatus.UNKNOWN
+            } else if ((priorityCategories and priorityCategoryAlarmsFlag) != 0) {
+                DndAlarmStatus.ALLOWED
+            } else {
+                DndAlarmStatus.BLOCKED
+            }
+            filterUnknown -> DndAlarmStatus.UNKNOWN
+            else -> DndAlarmStatus.BLOCKED
         }
     }
 }

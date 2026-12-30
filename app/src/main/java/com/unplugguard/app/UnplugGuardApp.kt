@@ -39,6 +39,7 @@ class UnplugGuardApp : Application() {
             enableVibration(true)
             enableLights(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            // Takes effect only if the user grants Do Not Disturb access; alarm audio itself uses USAGE_ALARM.
             setBypassDnd(true)
             setSound(
                 null,

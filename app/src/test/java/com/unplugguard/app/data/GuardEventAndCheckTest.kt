@@ -35,16 +35,20 @@ class GuardEventAndCheckTest {
             batteryUnrestricted = true,
             fullScreenIntentGranted = true,
             notificationsGranted = true,
-            dndAllowsAlarms = true,
+            dndAlarmStatus = DndAlarmStatus.ALLOWED,
             alarmStreamReady = true
         )
         assertTrue(allGood.allReady)
         assertEquals(6, allGood.readyCount)
         assertEquals(6, allGood.totalCount)
 
-        val missingTwo = allGood.copy(graceIsInstant = false, dndAllowsAlarms = false)
+        val missingTwo = allGood.copy(graceIsInstant = false, dndAlarmStatus = DndAlarmStatus.BLOCKED)
         assertFalse(missingTwo.allReady)
         assertEquals(4, missingTwo.readyCount)
+
+        val unknownDnd = allGood.copy(dndAlarmStatus = DndAlarmStatus.UNKNOWN)
+        assertFalse(unknownDnd.allReady)
+        assertEquals(5, unknownDnd.readyCount)
     }
 
     @Test
@@ -53,22 +57,36 @@ class GuardEventAndCheckTest {
         val priority = 2
         val none = 3
         val alarms = 4
+        val unknown = 0
         val alarmFlag = 0x20
 
-        assertTrue(
-            PreSleepCheckResult.evaluateDndAllowsAlarms(all, 0, all, alarms, priority, alarmFlag)
+        assertEquals(
+            DndAlarmStatus.ALLOWED,
+            PreSleepCheckResult.evaluateDndAlarmStatus(all, 0, all, alarms, priority, unknown, alarmFlag)
         )
-        assertTrue(
-            PreSleepCheckResult.evaluateDndAllowsAlarms(alarms, 0, all, alarms, priority, alarmFlag)
+        assertEquals(
+            DndAlarmStatus.ALLOWED,
+            PreSleepCheckResult.evaluateDndAlarmStatus(alarms, 0, all, alarms, priority, unknown, alarmFlag)
         )
-        assertFalse(
-            PreSleepCheckResult.evaluateDndAllowsAlarms(none, alarmFlag, all, alarms, priority, alarmFlag)
+        assertEquals(
+            DndAlarmStatus.BLOCKED,
+            PreSleepCheckResult.evaluateDndAlarmStatus(none, alarmFlag, all, alarms, priority, unknown, alarmFlag)
         )
-        assertFalse(
-            PreSleepCheckResult.evaluateDndAllowsAlarms(priority, 0, all, alarms, priority, alarmFlag)
+        assertEquals(
+            DndAlarmStatus.BLOCKED,
+            PreSleepCheckResult.evaluateDndAlarmStatus(priority, 0, all, alarms, priority, unknown, alarmFlag)
         )
-        assertTrue(
-            PreSleepCheckResult.evaluateDndAllowsAlarms(priority, alarmFlag, all, alarms, priority, alarmFlag)
+        assertEquals(
+            DndAlarmStatus.ALLOWED,
+            PreSleepCheckResult.evaluateDndAlarmStatus(priority, alarmFlag, all, alarms, priority, unknown, alarmFlag)
+        )
+        assertEquals(
+            DndAlarmStatus.UNKNOWN,
+            PreSleepCheckResult.evaluateDndAlarmStatus(priority, null, all, alarms, priority, unknown, alarmFlag)
+        )
+        assertEquals(
+            DndAlarmStatus.UNKNOWN,
+            PreSleepCheckResult.evaluateDndAlarmStatus(unknown, alarmFlag, all, alarms, priority, unknown, alarmFlag)
         )
     }
 }

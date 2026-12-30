@@ -201,8 +201,26 @@ class MainActivity : FragmentActivity() {
                         onAutoArmChange = { enabled ->
                             scope.launch {
                                 preferences.setAutoArmOnScreenOff(enabled)
-                                if (enabled && GuardStateRepository.state.value.guardStatus == GuardStatus.IDLE) {
-                                    GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STANDBY)
+                                val current = GuardStateRepository.state.value
+                                if (current.guardStatus == GuardStatus.IDLE) {
+                                    if (enabled || settings.rearmOnPlugIn) {
+                                        GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STANDBY)
+                                    } else {
+                                        GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STOP_STANDBY)
+                                    }
+                                }
+                            }
+                        },
+                        onRearmOnPlugInChange = { enabled ->
+                            scope.launch {
+                                preferences.setRearmOnPlugIn(enabled)
+                                val current = GuardStateRepository.state.value
+                                if (current.guardStatus == GuardStatus.IDLE) {
+                                    if (enabled || settings.autoArmOnScreenOff) {
+                                        GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STANDBY)
+                                    } else {
+                                        GuardForegroundService.sendAction(this@MainActivity, GuardForegroundService.ACTION_STOP_STANDBY)
+                                    }
                                 }
                             }
                         },

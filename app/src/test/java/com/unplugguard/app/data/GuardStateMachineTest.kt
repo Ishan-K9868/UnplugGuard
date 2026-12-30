@@ -136,4 +136,49 @@ class GuardStateMachineTest {
             testOutcome.effects
         )
     }
+
+    @Test
+    fun rearmOnPlugIn_enabled_armsFromIdleAfterDisarm() {
+        val sm = GuardStateMachine()
+        sm.arm(isCharging = true)
+        sm.onPowerDisconnected(graceSec = 0)
+        assertEquals(GuardStatus.ALARMING, sm.currentStatus)
+
+        sm.disarm()
+        assertEquals(GuardStatus.IDLE, sm.currentStatus)
+
+        val replug = sm.onPowerConnected(disarmOnReplug = false, rearmOnPlugIn = true)
+        assertEquals(GuardStatus.ARMED, replug.next)
+        assertTrue(replug.effects.isEmpty())
+    }
+
+    @Test
+    fun rearmOnPlugIn_disabled_staysIdleOnPlugIn() {
+        val sm = GuardStateMachine()
+        val plugIn = sm.onPowerConnected(disarmOnReplug = false, rearmOnPlugIn = false)
+        assertEquals(GuardStatus.IDLE, plugIn.next)
+        assertTrue(plugIn.effects.isEmpty())
+    }
+
+    @Test
+    fun disarmOnReplug_winsDuringGraceEvenWhenRearmOnPlugInEnabled() {
+        val sm = GuardStateMachine()
+        sm.arm(isCharging = true)
+        sm.onPowerDisconnected(graceSec = 3)
+
+        val replug = sm.onPowerConnected(disarmOnReplug = true, rearmOnPlugIn = true)
+        assertEquals(GuardStatus.IDLE, replug.next)
+        assertEquals(listOf(GuardEffect.CancelGraceTimer), replug.effects)
+    }
+
+    @Test
+    fun rearmOnPlugIn_neverChangesAlarmingState() {
+        val sm = GuardStateMachine()
+        sm.arm(isCharging = true)
+        sm.onPowerDisconnected(graceSec = 0)
+
+        val replug = sm.onPowerConnected(disarmOnReplug = true, rearmOnPlugIn = true)
+        assertEquals(GuardStatus.ALARMING, replug.next)
+        assertTrue(replug.effects.isEmpty())
+    }
 }

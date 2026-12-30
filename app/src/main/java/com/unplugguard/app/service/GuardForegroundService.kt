@@ -62,7 +62,10 @@ class GuardForegroundService : Service() {
                 }
 
                 Intent.ACTION_POWER_CONNECTED -> {
-                    val outcome = GuardStateRepository.onPowerConnected(currentSettings.disarmOnReplug)
+                    val outcome = GuardStateRepository.onPowerConnected(
+                        disarmOnReplug = currentSettings.disarmOnReplug,
+                        rearmOnPlugIn = currentSettings.rearmOnPlugIn
+                    )
                     handleEffects(outcome.effects)
                     updateNotificationForState()
                     requestTileRefresh()
@@ -117,8 +120,8 @@ class GuardForegroundService : Service() {
                     updateNotificationForState()
                     requestTileRefresh()
                 } else if (outcome.next == GuardStatus.IDLE) {
-                    // Couldn't arm because charger isn't connected; stop cleanly unless auto-arm standby is on.
-                    if (!currentSettings.autoArmOnScreenOff) {
+                    // Couldn't arm because charger isn't connected; stop cleanly unless a standby mode is on.
+                    if (!currentSettings.autoArmOnScreenOff && !currentSettings.rearmOnPlugIn) {
                         stopGuardService()
                     } else {
                         updateNotificationForState()
@@ -130,6 +133,13 @@ class GuardForegroundService : Service() {
                 syncStickyBattery()
                 updateNotificationForState()
                 requestTileRefresh()
+            }
+
+            ACTION_STOP_STANDBY -> {
+                if (GuardStateRepository.state.value.guardStatus == GuardStatus.IDLE) {
+                    requestTileRefresh()
+                    stopGuardService()
+                }
             }
 
             ACTION_TEST_ALARM -> {
@@ -442,6 +452,7 @@ class GuardForegroundService : Service() {
         const val ACTION_ARM = "com.unplugguard.app.action.ARM"
         const val ACTION_DISARM = "com.unplugguard.app.action.DISARM"
         const val ACTION_STANDBY = "com.unplugguard.app.action.STANDBY"
+        const val ACTION_STOP_STANDBY = "com.unplugguard.app.action.STOP_STANDBY"
         const val ACTION_TEST_ALARM = "com.unplugguard.app.action.TEST_ALARM"
 
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"

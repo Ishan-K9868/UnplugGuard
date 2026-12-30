@@ -53,13 +53,20 @@ class GuardStateMachine(initialStatus: GuardStatus = GuardStatus.IDLE) {
         }
     }
 
-    fun onPowerConnected(disarmOnReplug: Boolean): TransitionOutcome {
+    fun onPowerConnected(
+        disarmOnReplug: Boolean,
+        rearmOnPlugIn: Boolean = false
+    ): TransitionOutcome {
         val prev = currentStatus
         // Never allow replugging to silence an already-active ALARMING state;
         // biometric/credential disarm is always required once the siren fires.
         if (prev == GuardStatus.GRACE && disarmOnReplug) {
             currentStatus = GuardStatus.IDLE
             return TransitionOutcome(prev, currentStatus, listOf(GuardEffect.CancelGraceTimer))
+        }
+        if (prev == GuardStatus.IDLE && rearmOnPlugIn) {
+            currentStatus = GuardStatus.ARMED
+            return TransitionOutcome(prev, currentStatus)
         }
         return TransitionOutcome(prev, currentStatus)
     }

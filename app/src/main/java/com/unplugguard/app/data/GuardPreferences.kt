@@ -29,7 +29,8 @@ data class GuardSettings(
     val toneUri: String = "",
     val batteryPopupDismissed: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val useDynamicColor: Boolean = false
+    val useDynamicColor: Boolean = false,
+    val rearmOnPlugIn: Boolean = false
 )
 
 class GuardPreferences(private val context: Context) {
@@ -44,6 +45,7 @@ class GuardPreferences(private val context: Context) {
         val BATTERY_POPUP_DISMISSED = booleanPreferencesKey("battery_popup_dismissed")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        val REARM_ON_PLUG_IN = booleanPreferencesKey("rearm_on_plug_in")
     }
 
     val settingsFlow: Flow<GuardSettings> = context.guardDataStore.data.map { prefs ->
@@ -58,7 +60,8 @@ class GuardPreferences(private val context: Context) {
             toneUri = prefs[Keys.TONE_URI] ?: "",
             batteryPopupDismissed = prefs[Keys.BATTERY_POPUP_DISMISSED] ?: false,
             themeMode = parsedTheme,
-            useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false
+            useDynamicColor = prefs[Keys.USE_DYNAMIC_COLOR] ?: false,
+            rearmOnPlugIn = prefs[Keys.REARM_ON_PLUG_IN] ?: false
         )
     }
 
@@ -97,6 +100,10 @@ class GuardPreferences(private val context: Context) {
 
     suspend fun setUseDynamicColor(enabled: Boolean) {
         context.guardDataStore.edit { it[Keys.USE_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setRearmOnPlugIn(enabled: Boolean) {
+        context.guardDataStore.edit { it[Keys.REARM_ON_PLUG_IN] = enabled }
     }
 
     companion object {

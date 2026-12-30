@@ -50,6 +50,7 @@ fun SettingsSheet(
     onStrobeChange: (Boolean) -> Unit,
     onVibrateChange: (Boolean) -> Unit,
     onAutoArmChange: (Boolean) -> Unit,
+    onRearmOnPlugInChange: (Boolean) -> Unit,
     onDisarmOnReplugChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
@@ -228,6 +229,12 @@ fun SettingsSheet(
                     subtitle = "Arms when screen locks while plugged in (keeps quiet standby running)",
                     checked = settings.autoArmOnScreenOff,
                     onCheckedChange = onAutoArmChange
+                )
+                ToggleRow(
+                    title = "Re-arm on Plug-In",
+                    subtitle = "Auto-arms each time you plug in (great for multi-day train trips; keeps quiet standby running)",
+                    checked = settings.rearmOnPlugIn,
+                    onCheckedChange = onRearmOnPlugInChange
                 )
                 ToggleRow(
                     title = "Disarm on Replug (Grace Only)",

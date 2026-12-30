@@ -53,9 +53,12 @@ object GuardStateRepository {
         outcome
     }
 
-    fun onPowerConnected(disarmOnReplug: Boolean): TransitionOutcome = synchronized(lock) {
+    fun onPowerConnected(
+        disarmOnReplug: Boolean,
+        rearmOnPlugIn: Boolean = false
+    ): TransitionOutcome = synchronized(lock) {
         _state.update { it.copy(isCharging = true) }
-        val outcome = stateMachine.onPowerConnected(disarmOnReplug)
+        val outcome = stateMachine.onPowerConnected(disarmOnReplug, rearmOnPlugIn)
         _state.update {
             it.copy(
                 guardStatus = outcome.next,

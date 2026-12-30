@@ -752,6 +752,8 @@ private fun ExpressiveHeroControl(
 
         Text(
             text = when {
+                uiState.guardStatus == GuardStatus.IDLE && !uiState.isCharging && settings.rearmOnPlugIn ->
+                    "Standby on: plugging in your charger arms automatically."
                 uiState.guardStatus == GuardStatus.IDLE && !uiState.isCharging ->
                     "Connect your charger to arm. Takes under 1% battery overnight."
                 uiState.guardStatus == GuardStatus.IDLE && settings.graceSec == 0 ->

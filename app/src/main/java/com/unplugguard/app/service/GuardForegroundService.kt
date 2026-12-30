@@ -60,6 +60,8 @@ class GuardForegroundService : Service() {
     private var currentSettings = GuardSettings()
     @Volatile
     private var settingsLoaded = false
+    @Volatile
+    private var latestStartId: Int = 0
     private var receiversRegistered = false
     private var graceJob: Job? = null
     private var elapsedJob: Job? = null
@@ -68,16 +70,18 @@ class GuardForegroundService : Service() {
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!settingsLoaded && intent.action != Intent.ACTION_BATTERY_CHANGED) {
-                serviceScope.launch {
-                    initialLoadComplete.await()
-                    commandMutex.withLock {
-                        handleSystemBroadcast(intent)
-                    }
-                }
+            if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
+                syncBatteryFromIntent(intent)
                 return
             }
-            handleSystemBroadcast(intent)
+            // Always serialize non-battery broadcasts through commandMutex so they stay strictly FIFO
+            // with onStartCommand() and ACTION_RESTORE; with Main.immediate, uncontended delivery is synchronous.
+            serviceScope.launch {
+                initialLoadComplete.await()
+                commandMutex.withLock {
+                    handleSystemBroadcast(intent)
+                }
+            }
         }
     }
 
@@ -140,10 +144,8 @@ class GuardForegroundService : Service() {
         preferences = GuardPreferences(applicationContext)
         alarmController = AlarmController(applicationContext).apply {
             onAlarmVolumeSaved = { volume ->
-                UnplugGuardApp.appScope.launch {
-                    withContext(NonCancellable) {
-                        preferences.saveSavedAlarmVolume(volume)
-                    }
+                trackPersistJob {
+                    preferences.saveSavedAlarmVolume(volume)
                 }
             }
         }
@@ -158,7 +160,10 @@ class GuardForegroundService : Service() {
                 initialLoadComplete.complete(Unit)
             }
             preferences.settingsFlow.collect { settings ->
-                currentSettings = settings
+                if (currentSettings != settings) {
+                    currentSettings = settings
+                    updateNotificationForState()
+                }
             }
         }
 
@@ -166,6 +171,7 @@ class GuardForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         // Critical: promote immediately inside onStartCommand() to prevent ForegroundServiceDidNotStartInTimeException.
         val isAlarmStart = intent?.action == ACTION_TEST_ALARM ||
             GuardStateRepository.state.value.guardStatus == GuardStatus.ALARMING
@@ -175,14 +181,14 @@ class GuardForegroundService : Service() {
         serviceScope.launch {
             initialLoadComplete.await()
             commandMutex.withLock {
-                handleStartAction(action)
+                handleStartAction(action, startId)
             }
         }
 
         return START_STICKY
     }
 
-    private suspend fun handleStartAction(action: String?) {
+    private suspend fun handleStartAction(action: String?, startId: Int) {
         when (action) {
             ACTION_ARM -> {
                 syncStickyBattery()
@@ -192,9 +198,10 @@ class GuardForegroundService : Service() {
                     updateNotificationForState()
                     requestTileRefresh()
                 } else if (outcome.next == GuardStatus.IDLE) {
-                    // Couldn't arm because charger isn't connected; stop cleanly unless a standby mode is on.
+                    // Couldn't arm because charger isn't connected; refresh tile and stop unless a standby mode is on.
+                    requestTileRefresh()
                     if (!currentSettings.autoArmOnScreenOff && !currentSettings.rearmOnPlugIn) {
-                        stopGuardService()
+                        stopGuardService(startId)
                     } else {
                         updateNotificationForState()
                     }
@@ -210,7 +217,7 @@ class GuardForegroundService : Service() {
             ACTION_STOP_STANDBY -> {
                 if (GuardStateRepository.state.value.guardStatus == GuardStatus.IDLE) {
                     requestTileRefresh()
-                    stopGuardService()
+                    stopGuardService(startId)
                 }
             }
 
@@ -219,11 +226,11 @@ class GuardForegroundService : Service() {
             }
 
             ACTION_DISARM -> {
-                disarmAndStop()
+                disarmAndStop(startId)
             }
 
             ACTION_RESTORE, null -> {
-                restorePersistedStateIfNeeded()
+                restorePersistedStateIfNeeded(startId)
             }
 
             else -> {
@@ -233,7 +240,9 @@ class GuardForegroundService : Service() {
         }
     }
 
-    private suspend fun restorePersistedStateIfNeeded() {
+    private suspend fun restorePersistedStateIfNeeded(startId: Int) {
+        // Wait for any in-flight DataStore state write in this process before reading persisted state.
+        lastPersistJob?.join()
         syncStickyBattery()
         // If this process is already holding a live non-IDLE state, don't overwrite it with a potentially lagging read.
         if (GuardStateRepository.state.value.guardStatus != GuardStatus.IDLE) {
@@ -251,10 +260,8 @@ class GuardForegroundService : Service() {
 
         if (persisted.status == GuardStatus.IDLE && persisted.savedAlarmVolume != null) {
             alarmController.restoreAlarmVolumeIfNeeded(persisted.savedAlarmVolume)
-            UnplugGuardApp.appScope.launch {
-                withContext(NonCancellable) {
-                    preferences.saveSavedAlarmVolume(null)
-                }
+            trackPersistJob {
+                preferences.saveSavedAlarmVolume(null)
             }
         }
 
@@ -309,7 +316,8 @@ class GuardForegroundService : Service() {
             }
 
             RestoreAction.StopService -> {
-                stopGuardService()
+                requestTileRefresh()
+                stopGuardService(startId)
             }
         }
     }
@@ -343,12 +351,28 @@ class GuardForegroundService : Service() {
             else -> 0
         }
 
-        ServiceCompat.startForeground(
-            this,
-            UnplugGuardApp.NOTIFICATION_ID_MONITORING,
-            notification,
-            fgsType
-        )
+        try {
+            ServiceCompat.startForeground(
+                this,
+                UnplugGuardApp.NOTIFICATION_ID_MONITORING,
+                notification,
+                fgsType
+            )
+        } catch (_: Exception) {
+            // Android 15+ disallows starting/upgrading to MEDIA_PLAYBACK from BOOT_COMPLETED;
+            // fall back to SPECIAL_USE so AlarmController (USAGE_ALARM) and the alert notification still fire.
+            if (includeMediaPlayback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    ServiceCompat.startForeground(
+                        this,
+                        UnplugGuardApp.NOTIFICATION_ID_MONITORING,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
 
     private fun registerDynamicReceivers() {
@@ -452,15 +476,17 @@ class GuardForegroundService : Service() {
         cancelTimers()
         if (!current.isTestAlarm) {
             val outcome = GuardStateRepository.startTestAlarm()
-            if (outcome.next != GuardStatus.ALARMING) {
+            if (outcome.previous != GuardStatus.IDLE || outcome.next != GuardStatus.ALARMING) {
                 return
             }
         }
         triggerAlarm(isTest = true)
         testAutoStopJob = serviceScope.launch {
             delay(3000L)
-            if (GuardStateRepository.state.value.isTestAlarm) {
-                disarmAndStop()
+            commandMutex.withLock {
+                if (GuardStateRepository.state.value.isTestAlarm) {
+                    disarmAndStop(latestStartId)
+                }
             }
         }
     }
@@ -492,7 +518,7 @@ class GuardForegroundService : Service() {
         }
     }
 
-    private fun disarmAndStop() {
+    private suspend fun disarmAndStop(startId: Int) {
         val currentState = GuardStateRepository.state.value
         if (!currentState.isTestAlarm) {
             when (currentState.guardStatus) {
@@ -500,36 +526,43 @@ class GuardForegroundService : Service() {
                 GuardStatus.GRACE -> recordLastEventIfPending(GuardEventOutcome.GRACE_CANCELLED)
                 else -> Unit
             }
-            clearPersistedGuardState()
         }
         cancelTimers()
         GuardStateRepository.disarm()
         alarmController.stop()
         notificationManager.cancel(UnplugGuardApp.NOTIFICATION_ID_ALARM)
         requestTileRefresh()
+        if (!currentState.isTestAlarm) {
+            // Await the clear inside commandMutex so a subsequent ACTION_RESTORE cannot read stale ARMED/ALARMING.
+            clearPersistedGuardState().join()
+        }
         if (currentSettings.rearmOnPlugIn || currentSettings.autoArmOnScreenOff) {
             promoteToForeground(includeMediaPlayback = false)
             updateNotificationForState()
         } else {
-            stopGuardService()
+            stopGuardService(startId)
         }
     }
 
-    private fun persistGuardState(status: GuardStatus, unplugTimestampMs: Long? = null) {
-        UnplugGuardApp.appScope.launch {
+    private fun trackPersistJob(block: suspend () -> Unit): Job {
+        val job = UnplugGuardApp.appScope.launch {
             withContext(NonCancellable) {
-                preferences.saveActiveGuardState(status, unplugTimestampMs)
+                block()
             }
         }
+        lastPersistJob = job
+        return job
     }
 
-    private fun clearPersistedGuardState() {
-        UnplugGuardApp.appScope.launch {
-            withContext(NonCancellable) {
-                preferences.clearActiveGuardState()
-            }
+    private fun persistGuardState(status: GuardStatus, unplugTimestampMs: Long? = null): Job =
+        trackPersistJob {
+            preferences.saveActiveGuardState(status, unplugTimestampMs)
         }
-    }
+
+    private fun clearPersistedGuardState(): Job =
+        trackPersistJob {
+            preferences.clearActiveGuardState()
+        }
 
     private fun recordLastEventIfPending(outcome: GuardEventOutcome) {
         val unplugTs = lastUnplugTimestampMs ?: return
@@ -547,9 +580,16 @@ class GuardForegroundService : Service() {
         }
     }
 
-    private fun stopGuardService() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+    private fun stopGuardService(startId: Int) {
+        // Runs on Dispatchers.Main.immediate; avoid removing foreground notification if a newer start arrived.
+        if (startId <= 0 || startId == latestStartId) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
+        if (startId > 0) {
+            stopSelfResult(startId)
+        } else {
+            stopSelf()
+        }
     }
 
     private fun cancelTimers() {
@@ -705,6 +745,9 @@ class GuardForegroundService : Service() {
 
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+
+        @Volatile
+        private var lastPersistJob: Job? = null
 
         fun sendAction(context: Context, action: String) {
             val intent = Intent(context, GuardForegroundService::class.java).apply {

@@ -55,17 +55,19 @@ class AlarmController(private val context: Context) {
     private var torchCameraId: String? = null
     private var isRunning = false
 
+    var onAlarmVolumeSaved: ((Int?) -> Unit)? = null
+
     private val alarmAudioAttributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
-    fun start(settings: GuardSettings) {
+    fun start(settings: GuardSettings, initialSavedVolume: Int? = null) {
         if (isRunning) return
         isRunning = true
 
         acquireWakeLock()
-        lockAlarmVolumeToMax()
+        lockAlarmVolumeToMax(initialSavedVolume)
         registerVolumeObserver()
         startAlarmAudio(settings.toneUri)
 
@@ -87,6 +89,15 @@ class AlarmController(private val context: Context) {
         stopAudio()
         restoreAlarmVolume()
         releaseWakeLock()
+    }
+
+    fun restoreAlarmVolumeIfNeeded(savedVolume: Int) {
+        if (isRunning || savedVolume < 0) return
+        val manager = audioManager ?: return
+        try {
+            manager.setStreamVolume(AudioManager.STREAM_ALARM, savedVolume, 0)
+        } catch (_: Exception) {
+        }
     }
 
     fun enforceMaxAlarmVolume() {
@@ -139,11 +150,13 @@ class AlarmController(private val context: Context) {
         }
     }
 
-    private fun lockAlarmVolumeToMax() {
+    private fun lockAlarmVolumeToMax(initialSavedVolume: Int?) {
         val manager = audioManager ?: return
         try {
             if (savedAlarmVolume == null) {
-                savedAlarmVolume = manager.getStreamVolume(AudioManager.STREAM_ALARM)
+                savedAlarmVolume = initialSavedVolume?.takeIf { it >= 0 }
+                    ?: manager.getStreamVolume(AudioManager.STREAM_ALARM)
+                onAlarmVolumeSaved?.invoke(savedAlarmVolume)
             }
             val max = manager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             manager.setStreamVolume(AudioManager.STREAM_ALARM, max, 0)
@@ -158,6 +171,8 @@ class AlarmController(private val context: Context) {
         try {
             manager.setStreamVolume(AudioManager.STREAM_ALARM, previous, 0)
         } catch (_: Exception) {
+        } finally {
+            onAlarmVolumeSaved?.invoke(null)
         }
     }
 

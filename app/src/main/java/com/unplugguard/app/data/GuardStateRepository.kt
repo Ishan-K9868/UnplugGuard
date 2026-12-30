@@ -113,6 +113,17 @@ object GuardStateRepository {
         outcome
     }
 
+    fun restoreStatus(status: GuardStatus, graceRemainingSec: Int = 0) = synchronized(lock) {
+        stateMachine.restoreStatus(status)
+        _state.update {
+            it.copy(
+                guardStatus = status,
+                graceRemainingSec = graceRemainingSec.coerceAtLeast(0),
+                isTestAlarm = false
+            )
+        }
+    }
+
     fun updateGraceRemaining(seconds: Int) {
         _state.update { it.copy(graceRemainingSec = seconds.coerceAtLeast(0)) }
     }

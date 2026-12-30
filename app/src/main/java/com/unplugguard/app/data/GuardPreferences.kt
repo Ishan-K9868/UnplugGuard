@@ -35,6 +35,12 @@ data class GuardSettings(
     val lastEvent: LastGuardEvent? = null
 )
 
+data class PersistedGuardState(
+    val status: GuardStatus = GuardStatus.IDLE,
+    val unplugTimestampMs: Long? = null,
+    val savedAlarmVolume: Int? = null
+)
+
 class GuardPreferences(private val context: Context) {
 
     private object Keys {
@@ -51,6 +57,21 @@ class GuardPreferences(private val context: Context) {
         val LAST_EVENT_TS = longPreferencesKey("last_event_ts")
         val LAST_EVENT_OUTCOME = stringPreferencesKey("last_event_outcome")
         val LAST_EVENT_DURATION_SEC = intPreferencesKey("last_event_duration_sec")
+        val ACTIVE_GUARD_STATUS = stringPreferencesKey("active_guard_status")
+        val ACTIVE_UNPLUG_TS = longPreferencesKey("active_unplug_ts")
+        val SAVED_ALARM_VOLUME = intPreferencesKey("saved_alarm_volume")
+    }
+
+    val persistedStateFlow: Flow<PersistedGuardState> = context.guardDataStore.data.map { prefs ->
+        val rawStatus = prefs[Keys.ACTIVE_GUARD_STATUS]
+        val status = GuardStatus.entries.firstOrNull { it.name == rawStatus } ?: GuardStatus.IDLE
+        val unplugTs = prefs[Keys.ACTIVE_UNPLUG_TS]?.takeIf { it > 0L }
+        val savedVol = prefs[Keys.SAVED_ALARM_VOLUME]?.takeIf { it >= 0 }
+        PersistedGuardState(
+            status = status,
+            unplugTimestampMs = unplugTs,
+            savedAlarmVolume = savedVol
+        )
     }
 
     val settingsFlow: Flow<GuardSettings> = context.guardDataStore.data.map { prefs ->
@@ -122,6 +143,35 @@ class GuardPreferences(private val context: Context) {
 
     suspend fun setRearmOnPlugIn(enabled: Boolean) {
         context.guardDataStore.edit { it[Keys.REARM_ON_PLUG_IN] = enabled }
+    }
+
+    suspend fun saveActiveGuardState(status: GuardStatus, unplugTimestampMs: Long? = null) {
+        context.guardDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_GUARD_STATUS] = status.name
+            if (unplugTimestampMs != null && unplugTimestampMs > 0L) {
+                prefs[Keys.ACTIVE_UNPLUG_TS] = unplugTimestampMs
+            } else if (status == GuardStatus.IDLE || status == GuardStatus.ARMED) {
+                prefs.remove(Keys.ACTIVE_UNPLUG_TS)
+            }
+        }
+    }
+
+    suspend fun saveSavedAlarmVolume(volume: Int?) {
+        context.guardDataStore.edit { prefs ->
+            if (volume != null && volume >= 0) {
+                prefs[Keys.SAVED_ALARM_VOLUME] = volume
+            } else {
+                prefs.remove(Keys.SAVED_ALARM_VOLUME)
+            }
+        }
+    }
+
+    suspend fun clearActiveGuardState() {
+        context.guardDataStore.edit { prefs ->
+            prefs.remove(Keys.ACTIVE_GUARD_STATUS)
+            prefs.remove(Keys.ACTIVE_UNPLUG_TS)
+            prefs.remove(Keys.SAVED_ALARM_VOLUME)
+        }
     }
 
     suspend fun recordLastEvent(event: LastGuardEvent) {

@@ -109,4 +109,8 @@ class GuardStateMachine(initialStatus: GuardStatus = GuardStatus.IDLE) {
         currentStatus = GuardStatus.IDLE
         return TransitionOutcome(prev, currentStatus, effects)
     }
+
+    fun restoreStatus(status: GuardStatus) {
+        currentStatus = status
+    }
 }

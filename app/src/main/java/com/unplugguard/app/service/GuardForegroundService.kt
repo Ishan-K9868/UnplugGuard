@@ -22,30 +22,42 @@ import com.unplugguard.app.UnplugGuardApp
 import com.unplugguard.app.data.GuardEffect
 import com.unplugguard.app.data.GuardEventOutcome
 import com.unplugguard.app.data.GuardPreferences
+import com.unplugguard.app.data.GuardRestorePlanner
 import com.unplugguard.app.data.GuardSettings
 import com.unplugguard.app.data.GuardStateRepository
 import com.unplugguard.app.data.GuardStatus
 import com.unplugguard.app.data.LastGuardEvent
+import com.unplugguard.app.data.RestoreAction
 import com.unplugguard.app.ui.AlarmActivity
 import com.unplugguard.app.ui.MainActivity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class GuardForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val initialLoadComplete = CompletableDeferred<Unit>()
+    private val commandMutex = Mutex()
     private lateinit var preferences: GuardPreferences
     private lateinit var alarmController: AlarmController
     private lateinit var notificationManager: NotificationManager
 
     @Volatile
     private var currentSettings = GuardSettings()
+    @Volatile
+    private var settingsLoaded = false
     private var receiversRegistered = false
     private var graceJob: Job? = null
     private var elapsedJob: Job? = null
@@ -54,49 +66,68 @@ class GuardForegroundService : Service() {
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_BATTERY_CHANGED -> syncBatteryFromIntent(intent)
-
-                Intent.ACTION_POWER_DISCONNECTED -> {
-                    val outcome = GuardStateRepository.onPowerDisconnected(currentSettings.graceSec)
-                    if (outcome.previous == GuardStatus.ARMED &&
-                        (outcome.next == GuardStatus.GRACE || outcome.next == GuardStatus.ALARMING)
-                    ) {
-                        lastUnplugTimestampMs = System.currentTimeMillis()
+            if (!settingsLoaded && intent.action != Intent.ACTION_BATTERY_CHANGED) {
+                serviceScope.launch {
+                    initialLoadComplete.await()
+                    commandMutex.withLock {
+                        handleSystemBroadcast(intent)
                     }
-                    handleEffects(outcome.effects)
+                }
+                return
+            }
+            handleSystemBroadcast(intent)
+        }
+    }
+
+    private fun handleSystemBroadcast(intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_BATTERY_CHANGED -> syncBatteryFromIntent(intent)
+
+            Intent.ACTION_POWER_DISCONNECTED -> {
+                val outcome = GuardStateRepository.onPowerDisconnected(currentSettings.graceSec)
+                if (outcome.previous == GuardStatus.ARMED &&
+                    (outcome.next == GuardStatus.GRACE || outcome.next == GuardStatus.ALARMING)
+                ) {
+                    val now = System.currentTimeMillis()
+                    lastUnplugTimestampMs = now
+                    persistGuardState(outcome.next, now)
+                }
+                handleEffects(outcome.effects)
+                updateNotificationForState()
+                requestTileRefresh()
+            }
+
+            Intent.ACTION_POWER_CONNECTED -> {
+                val outcome = GuardStateRepository.onPowerConnected(
+                    disarmOnReplug = currentSettings.disarmOnReplug,
+                    rearmOnPlugIn = currentSettings.rearmOnPlugIn
+                )
+                if (outcome.previous == GuardStatus.GRACE && outcome.next == GuardStatus.IDLE) {
+                    recordLastEventIfPending(GuardEventOutcome.REPLUG_DISARMED)
+                }
+                if (outcome.previous != outcome.next) {
+                    persistGuardState(outcome.next)
+                }
+                handleEffects(outcome.effects)
+                updateNotificationForState()
+                requestTileRefresh()
+            }
+
+            Intent.ACTION_SCREEN_OFF -> {
+                val outcome = GuardStateRepository.onScreenOff(currentSettings.autoArmOnScreenOff)
+                if (outcome.previous != outcome.next) {
+                    persistGuardState(outcome.next)
                     updateNotificationForState()
                     requestTileRefresh()
                 }
+            }
 
-                Intent.ACTION_POWER_CONNECTED -> {
-                    val outcome = GuardStateRepository.onPowerConnected(
-                        disarmOnReplug = currentSettings.disarmOnReplug,
-                        rearmOnPlugIn = currentSettings.rearmOnPlugIn
-                    )
-                    if (outcome.previous == GuardStatus.GRACE && outcome.next == GuardStatus.IDLE) {
-                        recordLastEventIfPending(GuardEventOutcome.REPLUG_DISARMED)
-                    }
-                    handleEffects(outcome.effects)
-                    updateNotificationForState()
-                    requestTileRefresh()
-                }
-
-                Intent.ACTION_SCREEN_OFF -> {
-                    val outcome = GuardStateRepository.onScreenOff(currentSettings.autoArmOnScreenOff)
-                    if (outcome.previous != outcome.next) {
-                        updateNotificationForState()
-                        requestTileRefresh()
-                    }
-                }
-
-                VOLUME_CHANGED_ACTION -> {
-                    val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
-                    if (stream == AudioManager.STREAM_ALARM &&
-                        GuardStateRepository.state.value.guardStatus == GuardStatus.ALARMING
-                    ) {
-                        alarmController.enforceMaxAlarmVolume()
-                    }
+            VOLUME_CHANGED_ACTION -> {
+                val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                if (stream == AudioManager.STREAM_ALARM &&
+                    GuardStateRepository.state.value.guardStatus == GuardStatus.ALARMING
+                ) {
+                    alarmController.enforceMaxAlarmVolume()
                 }
             }
         }
@@ -105,10 +136,25 @@ class GuardForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         preferences = GuardPreferences(applicationContext)
-        alarmController = AlarmController(applicationContext)
+        alarmController = AlarmController(applicationContext).apply {
+            onAlarmVolumeSaved = { volume ->
+                UnplugGuardApp.appScope.launch {
+                    withContext(NonCancellable) {
+                        preferences.saveSavedAlarmVolume(volume)
+                    }
+                }
+            }
+        }
         notificationManager = getSystemService(NotificationManager::class.java)
 
         serviceScope.launch {
+            try {
+                currentSettings = preferences.settingsFlow.first()
+            } catch (_: Exception) {
+            } finally {
+                settingsLoaded = true
+                initialLoadComplete.complete(Unit)
+            }
             preferences.settingsFlow.collect { settings ->
                 currentSettings = settings
             }
@@ -123,11 +169,24 @@ class GuardForegroundService : Service() {
             GuardStateRepository.state.value.guardStatus == GuardStatus.ALARMING
         promoteToForeground(includeMediaPlayback = isAlarmStart)
 
-        when (intent?.action) {
+        val action = intent?.action
+        serviceScope.launch {
+            initialLoadComplete.await()
+            commandMutex.withLock {
+                handleStartAction(action)
+            }
+        }
+
+        return START_STICKY
+    }
+
+    private suspend fun handleStartAction(action: String?) {
+        when (action) {
             ACTION_ARM -> {
                 syncStickyBattery()
                 val outcome = GuardStateRepository.arm()
                 if (outcome.next == GuardStatus.ARMED) {
+                    persistGuardState(GuardStatus.ARMED)
                     updateNotificationForState()
                     requestTileRefresh()
                 } else if (outcome.next == GuardStatus.IDLE) {
@@ -161,13 +220,96 @@ class GuardForegroundService : Service() {
                 disarmAndStop()
             }
 
+            ACTION_RESTORE, null -> {
+                restorePersistedStateIfNeeded()
+            }
+
             else -> {
                 syncStickyBattery()
                 updateNotificationForState()
             }
         }
+    }
 
-        return START_STICKY
+    private suspend fun restorePersistedStateIfNeeded() {
+        syncStickyBattery()
+        // If this process is already holding a live non-IDLE state, don't overwrite it with a potentially lagging read.
+        if (GuardStateRepository.state.value.guardStatus != GuardStatus.IDLE) {
+            updateNotificationForState()
+            requestTileRefresh()
+            return
+        }
+
+        val persisted = try {
+            preferences.persistedStateFlow.first()
+        } catch (_: Exception) {
+            updateNotificationForState()
+            return
+        }
+
+        if (persisted.status == GuardStatus.IDLE && persisted.savedAlarmVolume != null) {
+            alarmController.restoreAlarmVolumeIfNeeded(persisted.savedAlarmVolume)
+            UnplugGuardApp.appScope.launch {
+                withContext(NonCancellable) {
+                    preferences.saveSavedAlarmVolume(null)
+                }
+            }
+        }
+
+        val plan = GuardRestorePlanner.plan(
+            persistedStatus = persisted.status,
+            unplugTimestampMs = persisted.unplugTimestampMs,
+            nowMs = System.currentTimeMillis(),
+            graceSec = currentSettings.graceSec,
+            isPluggedIn = GuardStateRepository.state.value.isCharging,
+            autoArmOnScreenOff = currentSettings.autoArmOnScreenOff,
+            rearmOnPlugIn = currentSettings.rearmOnPlugIn
+        )
+
+        when (plan) {
+            RestoreAction.ResumeAlarm -> {
+                lastUnplugTimestampMs = persisted.unplugTimestampMs ?: System.currentTimeMillis()
+                GuardStateRepository.restoreStatus(GuardStatus.ALARMING)
+                triggerAlarm(isTest = false, initialSavedVolume = persisted.savedAlarmVolume)
+            }
+
+            is RestoreAction.ResumeGrace -> {
+                lastUnplugTimestampMs = persisted.unplugTimestampMs
+                GuardStateRepository.restoreStatus(GuardStatus.GRACE, plan.remainingSec)
+                startGraceCountdown(plan.remainingSec)
+            }
+
+            RestoreAction.TriggerAlarmNow -> {
+                val unplugTs = persisted.unplugTimestampMs ?: System.currentTimeMillis()
+                lastUnplugTimestampMs = unplugTs
+                GuardStateRepository.restoreStatus(GuardStatus.ALARMING)
+                persistGuardState(GuardStatus.ALARMING, unplugTs)
+                triggerAlarm(isTest = false, initialSavedVolume = persisted.savedAlarmVolume)
+            }
+
+            is RestoreAction.StartGraceNow -> {
+                val unplugTs = System.currentTimeMillis()
+                lastUnplugTimestampMs = unplugTs
+                GuardStateRepository.restoreStatus(GuardStatus.GRACE, plan.graceSec)
+                persistGuardState(GuardStatus.GRACE, unplugTs)
+                startGraceCountdown(plan.graceSec)
+            }
+
+            RestoreAction.StayArmed -> {
+                GuardStateRepository.restoreStatus(GuardStatus.ARMED)
+                updateNotificationForState()
+                requestTileRefresh()
+            }
+
+            RestoreAction.StayStandby -> {
+                updateNotificationForState()
+                requestTileRefresh()
+            }
+
+            RestoreAction.StopService -> {
+                stopGuardService()
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -291,6 +433,9 @@ class GuardForegroundService : Service() {
                 GuardStateRepository.updateGraceRemaining(remaining)
             }
             val outcome = GuardStateRepository.onGraceExpired()
+            if (outcome.previous == GuardStatus.GRACE && outcome.next == GuardStatus.ALARMING) {
+                persistGuardState(GuardStatus.ALARMING, lastUnplugTimestampMs)
+            }
             handleEffects(outcome.effects)
             updateNotificationForState()
             requestTileRefresh()
@@ -319,12 +464,12 @@ class GuardForegroundService : Service() {
         }
     }
 
-    private fun triggerAlarm(isTest: Boolean) {
+    private fun triggerAlarm(isTest: Boolean, initialSavedVolume: Int? = null) {
         graceJob?.cancel()
         graceJob = null
 
         promoteToForeground(includeMediaPlayback = true)
-        alarmController.start(currentSettings)
+        alarmController.start(currentSettings, initialSavedVolume)
         showAlarmFullScreenNotification(isTest)
         startElapsedCounter()
         requestTileRefresh()
@@ -352,6 +497,7 @@ class GuardForegroundService : Service() {
                 GuardStatus.GRACE -> recordLastEventIfPending(GuardEventOutcome.GRACE_CANCELLED)
                 else -> Unit
             }
+            clearPersistedGuardState()
         }
         cancelTimers()
         GuardStateRepository.disarm()
@@ -363,6 +509,22 @@ class GuardForegroundService : Service() {
             updateNotificationForState()
         } else {
             stopGuardService()
+        }
+    }
+
+    private fun persistGuardState(status: GuardStatus, unplugTimestampMs: Long? = null) {
+        UnplugGuardApp.appScope.launch {
+            withContext(NonCancellable) {
+                preferences.saveActiveGuardState(status, unplugTimestampMs)
+            }
+        }
+    }
+
+    private fun clearPersistedGuardState() {
+        UnplugGuardApp.appScope.launch {
+            withContext(NonCancellable) {
+                preferences.clearActiveGuardState()
+            }
         }
     }
 
@@ -502,6 +664,7 @@ class GuardForegroundService : Service() {
         const val ACTION_STANDBY = "com.unplugguard.app.action.STANDBY"
         const val ACTION_STOP_STANDBY = "com.unplugguard.app.action.STOP_STANDBY"
         const val ACTION_TEST_ALARM = "com.unplugguard.app.action.TEST_ALARM"
+        const val ACTION_RESTORE = "com.unplugguard.app.action.RESTORE"
 
         private const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"

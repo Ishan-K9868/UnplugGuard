@@ -5,6 +5,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.media.AudioAttributes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class UnplugGuardApp : Application() {
 
@@ -55,5 +58,8 @@ class UnplugGuardApp : Application() {
         const val CHANNEL_ALARM = "unplugguard_alarm"
         const val NOTIFICATION_ID_MONITORING = 1001
         const val NOTIFICATION_ID_ALARM = 1002
+
+        /** Application-scoped serialized IO scope so critical DataStore writes outlive Service.onDestroy() in FIFO order. */
+        val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     }
 }

@@ -47,20 +47,25 @@ class GuardStateMachineTest {
     }
 
     @Test
-    fun disarmOnReplug_enabled_cancelsGraceAndReturnsIdle() {
+    fun disarmOnReplug_enabled_cancelsGraceAndStaysArmed() {
         val sm = GuardStateMachine()
         sm.arm(isCharging = true)
         sm.onPowerDisconnected(graceSec = 5)
         assertEquals(GuardStatus.GRACE, sm.currentStatus)
 
         val replugOutcome = sm.onPowerConnected(disarmOnReplug = true)
-        assertEquals(GuardStatus.IDLE, replugOutcome.next)
+        assertEquals(GuardStatus.ARMED, replugOutcome.next)
         assertEquals(listOf(GuardEffect.CancelGraceTimer), replugOutcome.effects)
 
-        // Late grace expiration must be ignored after disarm.
+        // Late grace expiration must be ignored after returning to ARMED.
         val lateExpire = sm.onGraceExpired()
-        assertEquals(GuardStatus.IDLE, lateExpire.next)
+        assertEquals(GuardStatus.ARMED, lateExpire.next)
         assertTrue(lateExpire.effects.isEmpty())
+
+        // A second unplug while still ARMED must start grace again.
+        val secondUnplug = sm.onPowerDisconnected(graceSec = 5)
+        assertEquals(GuardStatus.GRACE, secondUnplug.next)
+        assertEquals(listOf(GuardEffect.StartGraceTimer(5)), secondUnplug.effects)
     }
 
     @Test
@@ -172,7 +177,7 @@ class GuardStateMachineTest {
         sm.onPowerDisconnected(graceSec = 3)
 
         val replug = sm.onPowerConnected(disarmOnReplug = true, rearmOnPlugIn = true)
-        assertEquals(GuardStatus.IDLE, replug.next)
+        assertEquals(GuardStatus.ARMED, replug.next)
         assertEquals(listOf(GuardEffect.CancelGraceTimer), replug.effects)
     }
 
@@ -185,5 +190,21 @@ class GuardStateMachineTest {
         val replug = sm.onPowerConnected(disarmOnReplug = true, rearmOnPlugIn = true)
         assertEquals(GuardStatus.ALARMING, replug.next)
         assertTrue(replug.effects.isEmpty())
+    }
+
+    @Test
+    fun restoreStatus_setsStatusDirectlyAndAllowsFollowUpTransitions() {
+        val sm = GuardStateMachine()
+        sm.restoreStatus(GuardStatus.ARMED)
+        assertEquals(GuardStatus.ARMED, sm.currentStatus)
+
+        val unplug = sm.onPowerDisconnected(graceSec = 0)
+        assertEquals(GuardStatus.ALARMING, unplug.next)
+        assertEquals(listOf(GuardEffect.StartAlarm), unplug.effects)
+
+        sm.restoreStatus(GuardStatus.GRACE)
+        val expire = sm.onGraceExpired()
+        assertEquals(GuardStatus.ALARMING, expire.next)
+        assertEquals(listOf(GuardEffect.StartAlarm), expire.effects)
     }
 }

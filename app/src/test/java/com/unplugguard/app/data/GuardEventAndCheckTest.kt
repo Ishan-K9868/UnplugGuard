@@ -23,7 +23,7 @@ class GuardEventAndCheckTest {
 
         val replugged = LastGuardEvent(1000L, GuardEventOutcome.REPLUG_DISARMED, durationSec = 1)
         assertEquals(
-            "Last unplug: 02:41 AM • replugged (1s)",
+            "Last unplug: 02:41 AM • replugged (1s) • stayed armed",
             replugged.formatSummary("02:41 AM")
         )
     }

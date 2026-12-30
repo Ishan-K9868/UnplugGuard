@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -15,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -49,6 +51,7 @@ class AlarmController(private val context: Context) {
     private var wakeLock: PowerManager.WakeLock? = null
     private var mediaPlayer: MediaPlayer? = null
     private var audioTrack: AudioTrack? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var strobeJob: Job? = null
     private var savedAlarmVolume: Int? = null
     private var volumeObserver: ContentObserver? = null
@@ -69,6 +72,7 @@ class AlarmController(private val context: Context) {
         acquireWakeLock()
         lockAlarmVolumeToMax(initialSavedVolume)
         registerVolumeObserver()
+        requestAlarmAudioFocus()
         startAlarmAudio(settings.toneUri)
 
         if (settings.vibrate) {
@@ -87,6 +91,7 @@ class AlarmController(private val context: Context) {
         stopTorchStrobe()
         stopVibration()
         stopAudio()
+        abandonAlarmAudioFocus()
         restoreAlarmVolume()
         releaseWakeLock()
     }
@@ -119,7 +124,7 @@ class AlarmController(private val context: Context) {
         val v = vibrator ?: return
         try {
             if (!v.hasVibrator()) return
-            v.vibrate(VibrationEffect.createOneShot(180L, VibrationEffect.DEFAULT_AMPLITUDE))
+            vibrateWithAlarmUsage(v, VibrationEffect.createOneShot(180L, VibrationEffect.DEFAULT_AMPLITUDE))
         } catch (_: Exception) {
         }
     }
@@ -256,6 +261,7 @@ class AlarmController(private val context: Context) {
         val half = numSamples / 2
 
         var phase = 0.0
+        val fadeSamples = 64
         for (i in 0 until numSamples) {
             // Alternating crisp high-visibility anti-theft dual tone (960 Hz <-> 1480 Hz)
             val freq = if (i < half) {
@@ -268,7 +274,12 @@ class AlarmController(private val context: Context) {
             phase += 2.0 * PI * freq / sampleRate
             // Blend fundamental with slight 3rd harmonic for extra piercing audibility
             val raw = 0.78 * sin(phase) + 0.22 * sin(3.0 * phase)
-            pcm[i] = (raw * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            val env = when {
+                i < fadeSamples -> i.toDouble() / fadeSamples
+                i >= numSamples - fadeSamples -> (numSamples - 1 - i).toDouble() / fadeSamples
+                else -> 1.0
+            }
+            pcm[i] = (raw * env * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
 
         try {
@@ -292,6 +303,41 @@ class AlarmController(private val context: Context) {
             track.play()
             audioTrack = track
         } catch (_: Exception) {
+        }
+    }
+
+    private fun requestAlarmAudioFocus() {
+        val manager = audioManager ?: return
+        try {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(alarmAudioAttributes)
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener {}
+                .build()
+            manager.requestAudioFocus(req)
+            audioFocusRequest = req
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonAlarmAudioFocus() {
+        val req = audioFocusRequest ?: return
+        audioFocusRequest = null
+        try {
+            audioManager?.abandonAudioFocusRequest(req)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun vibrateWithAlarmUsage(v: Vibrator, effect: VibrationEffect) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_ALARM)
+                .build()
+            v.vibrate(effect, attrs)
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(effect, alarmAudioAttributes)
         }
     }
 
@@ -333,7 +379,7 @@ class AlarmController(private val context: Context) {
         try {
             if (!v.hasVibrator()) return
             val pattern = longArrayOf(0L, 500L, 150L, 500L, 150L)
-            v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            vibrateWithAlarmUsage(v, VibrationEffect.createWaveform(pattern, 0))
         } catch (_: Exception) {
         }
     }

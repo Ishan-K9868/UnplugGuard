@@ -510,7 +510,7 @@ class GuardForegroundService : Service() {
         alarmController.stop()
         notificationManager.cancel(UnplugGuardApp.NOTIFICATION_ID_ALARM)
         requestTileRefresh()
-        if (currentSettings.rearmOnPlugIn) {
+        if (currentSettings.rearmOnPlugIn || currentSettings.autoArmOnScreenOff) {
             promoteToForeground(includeMediaPlayback = false)
             updateNotificationForState()
         } else {
@@ -611,10 +611,15 @@ class GuardForegroundService : Service() {
             GuardStatus.ARMED -> "UnplugGuard Armed" to "Watching charger (${state.batteryPct}%). Grace: ${currentSettings.graceSec}s."
             GuardStatus.GRACE -> "Charger Disconnected!" to "Alarm triggers in ${state.graceRemainingSec}s…"
             GuardStatus.ALARMING -> "ALARM ACTIVE" to if (state.isTestAlarm) "Running 3s test alarm…" else "Unlock to disarm UnplugGuard."
-            GuardStatus.IDLE -> if (currentSettings.autoArmOnScreenOff) {
-                "UnplugGuard Standby" to "Will auto-arm when screen turns off while charging."
-            } else {
-                "UnplugGuard Idle" to "Tap to arm before leaving your phone unattended."
+            GuardStatus.IDLE -> when {
+                currentSettings.autoArmOnScreenOff && currentSettings.rearmOnPlugIn ->
+                    "UnplugGuard Standby" to "Will auto-arm on plug-in or screen-off while charging."
+                currentSettings.autoArmOnScreenOff ->
+                    "UnplugGuard Standby" to "Will auto-arm when screen turns off while charging."
+                currentSettings.rearmOnPlugIn ->
+                    "UnplugGuard Standby" to "Will auto-arm when charger is plugged in."
+                else ->
+                    "UnplugGuard Idle" to "Tap to arm before leaving your phone unattended."
             }
         }
 

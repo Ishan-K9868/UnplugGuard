@@ -97,6 +97,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         preferences = GuardPreferences(applicationContext)
         refreshPermissions()
+        restoreStandbyOrActiveGuardIfNeeded()
 
         setContent {
             val scope = rememberCoroutineScope()
@@ -367,6 +368,27 @@ class MainActivity : FragmentActivity() {
 
     private fun refreshPermissions() {
         permissionState.value = PermissionHelper.checkStatus(this)
+    }
+
+    private fun restoreStandbyOrActiveGuardIfNeeded() {
+        lifecycleScope.launch {
+            if (GuardStateRepository.state.value.guardStatus != GuardStatus.IDLE) return@launch
+            try {
+                val settings = preferences.settingsFlow.first()
+                val persisted = preferences.persistedStateFlow.first()
+                val shouldRestore = settings.autoArmOnScreenOff ||
+                    settings.rearmOnPlugIn ||
+                    persisted.status != GuardStatus.IDLE ||
+                    persisted.savedAlarmVolume != null
+                if (shouldRestore) {
+                    GuardForegroundService.sendAction(
+                        this@MainActivity,
+                        GuardForegroundService.ACTION_RESTORE
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun registerBatteryReceiver() {
